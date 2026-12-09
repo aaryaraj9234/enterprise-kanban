@@ -1,0 +1,30 @@
+# Compiled outputs & Maven
+target/
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.DS_Store
+Thumbs.db
+
+# Environment & local secrets
+.env
+*.env.local
+application-local.yml
+
+# Local storage & SQLite client cache
+storage/
+backups/
+*.db
+*.sqlite
+*.sqlite3
