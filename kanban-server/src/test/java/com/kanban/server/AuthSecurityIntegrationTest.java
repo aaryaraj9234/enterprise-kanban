@@ -10,10 +10,6 @@ import com.kanban.common.dto.RegisterRequest;
 import com.kanban.common.dto.ResetPasswordRequest;
 import com.kanban.common.dto.UpdateProfileRequest;
 import com.kanban.common.enums.Role;
-import com.kanban.server.repository.PasswordResetTokenRepository;
-import com.kanban.server.repository.RefreshTokenRepository;
-import com.kanban.server.repository.UserRepository;
-import com.kanban.server.security.AuthRateLimitFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,16 +47,7 @@ class AuthSecurityIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private RefreshTokenRepository refreshTokenRepository;
-
-    @Autowired
-    private PasswordResetTokenRepository passwordResetTokenRepository;
-
-    @Autowired
-    private AuthRateLimitFilter authRateLimitFilter;
+    private TestDatabaseCleaner databaseCleaner;
 
     private MockMvc mockMvc;
 
@@ -69,10 +56,7 @@ class AuthSecurityIntegrationTest {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity())
                 .build();
-        passwordResetTokenRepository.deleteAll();
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
-        authRateLimitFilter.resetBuckets();
+        databaseCleaner.clean();
     }
 
     @Test

@@ -20,6 +20,7 @@ import com.kanban.server.model.WorkflowStatusEntity;
 import com.kanban.server.repository.BoardColumnRepository;
 import com.kanban.server.repository.BoardRepository;
 import com.kanban.server.repository.ProjectRepository;
+import com.kanban.server.repository.TaskRepository;
 import com.kanban.server.repository.UserRepository;
 import com.kanban.server.repository.WorkflowRepository;
 import com.kanban.server.repository.WorkflowStatusRepository;
@@ -44,6 +45,7 @@ public class BoardService {
     private final BoardRepository boardRepository;
     private final BoardColumnRepository columnRepository;
     private final ProjectRepository projectRepository;
+    private final TaskRepository taskRepository;
     private final WorkflowRepository workflowRepository;
     private final WorkflowStatusRepository statusRepository;
     private final UserRepository userRepository;
@@ -55,6 +57,7 @@ public class BoardService {
             BoardRepository boardRepository,
             BoardColumnRepository columnRepository,
             ProjectRepository projectRepository,
+            TaskRepository taskRepository,
             WorkflowRepository workflowRepository,
             WorkflowStatusRepository statusRepository,
             UserRepository userRepository,
@@ -65,6 +68,7 @@ public class BoardService {
         this.boardRepository = boardRepository;
         this.columnRepository = columnRepository;
         this.projectRepository = projectRepository;
+        this.taskRepository = taskRepository;
         this.workflowRepository = workflowRepository;
         this.statusRepository = statusRepository;
         this.userRepository = userRepository;
@@ -266,7 +270,11 @@ public class BoardService {
 
     private BoardDto toBoardDto(BoardEntity board) {
         List<BoardColumnEntity> columns = columnRepository.findAllByBoardIdOrderBySortOrderAsc(board.getId());
-        return WorkflowMapper.toBoardDto(board, columns, new HashMap<>());
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : taskRepository.countActiveByBoardGroupedByColumn(board.getId())) {
+            counts.put((Long) row[0], (Long) row[1]);
+        }
+        return WorkflowMapper.toBoardDto(board, columns, counts);
     }
 
     private UserEntity findUserOrThrow(Long userId) {

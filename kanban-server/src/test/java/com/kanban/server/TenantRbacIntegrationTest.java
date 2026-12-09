@@ -16,13 +16,6 @@ import com.kanban.common.dto.RegisterRequest;
 import com.kanban.common.dto.UpdateOrganizationRequest;
 import com.kanban.common.dto.WorkspaceDto;
 import com.kanban.common.enums.Role;
-import com.kanban.server.repository.ActivityLogRepository;
-import com.kanban.server.repository.InvitationRepository;
-import com.kanban.server.repository.OrganizationRepository;
-import com.kanban.server.repository.PasswordResetTokenRepository;
-import com.kanban.server.repository.RefreshTokenRepository;
-import com.kanban.server.repository.UserRepository;
-import com.kanban.server.security.AuthRateLimitFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,25 +54,7 @@ class TenantRbacIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private ActivityLogRepository activityLogRepository;
-
-    @Autowired
-    private InvitationRepository invitationRepository;
-
-    @Autowired
-    private OrganizationRepository organizationRepository;
-
-    @Autowired
-    private PasswordResetTokenRepository passwordResetTokenRepository;
-
-    @Autowired
-    private RefreshTokenRepository refreshTokenRepository;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private AuthRateLimitFilter authRateLimitFilter;
+    private TestDatabaseCleaner databaseCleaner;
 
     private MockMvc mockMvc;
 
@@ -88,13 +63,7 @@ class TenantRbacIntegrationTest {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity())
                 .build();
-        activityLogRepository.deleteAll();
-        invitationRepository.deleteAll();
-        organizationRepository.deleteAll();
-        passwordResetTokenRepository.deleteAll();
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
-        authRateLimitFilter.resetBuckets();
+        databaseCleaner.clean();
     }
 
     @Test

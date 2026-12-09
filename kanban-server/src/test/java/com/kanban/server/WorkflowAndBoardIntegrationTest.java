@@ -25,15 +25,7 @@ import com.kanban.common.enums.WorkflowStatusCategory;
 import com.kanban.server.exception.ConflictException;
 import com.kanban.server.exception.ForbiddenException;
 import com.kanban.server.model.BoardColumnEntity;
-import com.kanban.server.repository.ActivityLogRepository;
 import com.kanban.server.repository.BoardColumnRepository;
-import com.kanban.server.repository.BoardRepository;
-import com.kanban.server.repository.OrganizationRepository;
-import com.kanban.server.repository.PasswordResetTokenRepository;
-import com.kanban.server.repository.RefreshTokenRepository;
-import com.kanban.server.repository.UserRepository;
-import com.kanban.server.repository.WorkflowRepository;
-import com.kanban.server.security.AuthRateLimitFilter;
 import com.kanban.server.service.WorkflowEngine;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,28 +72,7 @@ class WorkflowAndBoardIntegrationTest {
     private BoardColumnRepository boardColumnRepository;
 
     @Autowired
-    private BoardRepository boardRepository;
-
-    @Autowired
-    private WorkflowRepository workflowRepository;
-
-    @Autowired
-    private ActivityLogRepository activityLogRepository;
-
-    @Autowired
-    private OrganizationRepository organizationRepository;
-
-    @Autowired
-    private PasswordResetTokenRepository passwordResetTokenRepository;
-
-    @Autowired
-    private RefreshTokenRepository refreshTokenRepository;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private AuthRateLimitFilter authRateLimitFilter;
+    private TestDatabaseCleaner databaseCleaner;
 
     private MockMvc mockMvc;
 
@@ -110,14 +81,7 @@ class WorkflowAndBoardIntegrationTest {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity())
                 .build();
-        boardRepository.deleteAll();
-        workflowRepository.deleteAll();
-        activityLogRepository.deleteAll();
-        organizationRepository.deleteAll();
-        passwordResetTokenRepository.deleteAll();
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
-        authRateLimitFilter.resetBuckets();
+        databaseCleaner.clean();
     }
 
     @Test

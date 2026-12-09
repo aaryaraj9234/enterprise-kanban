@@ -2,6 +2,7 @@ package com.kanban.client.view;
 
 import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
+import com.kanban.client.api.TaskApiClient;
 import com.kanban.client.api.TenantApiClient;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.client.config.ThemeManager;
@@ -55,6 +56,7 @@ public class MainFrame extends JFrame {
     private final AuthApiClient authApiClient;
     private final TenantApiClient tenantApiClient;
     private final BoardApiClient boardApiClient;
+    private final TaskApiClient taskApiClient;
     private final BoardViewPanel boardViewPanel;
 
     private final JComboBox<OrganizationDto> orgCombo = new JComboBox<>();
@@ -80,7 +82,8 @@ public class MainFrame extends JFrame {
             AuthResponse session,
             AuthApiClient authApiClient,
             TenantApiClient tenantApiClient,
-            BoardApiClient boardApiClient
+            BoardApiClient boardApiClient,
+            TaskApiClient taskApiClient
     ) {
         super("Enterprise Kanban Platform");
         this.config = config;
@@ -88,8 +91,10 @@ public class MainFrame extends JFrame {
         this.authApiClient = authApiClient;
         this.tenantApiClient = tenantApiClient;
         this.boardApiClient = boardApiClient;
+        this.taskApiClient = taskApiClient;
         this.boardViewPanel = new BoardViewPanel(
                 boardApiClient,
+                taskApiClient,
                 session.accessToken(),
                 msg -> showStatus(msg, false),
                 err -> showStatus(err, true)
@@ -469,7 +474,7 @@ public class MainFrame extends JFrame {
                             config,
                             authApiClient,
                             nextSession -> new MainFrame(
-                                    config, nextSession, authApiClient, tenantApiClient, boardApiClient
+                                    config, nextSession, authApiClient, tenantApiClient, boardApiClient, taskApiClient
                             ).setVisible(true)
                     );
                     authFrame.setVisible(true);

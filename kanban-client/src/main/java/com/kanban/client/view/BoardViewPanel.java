@@ -1,12 +1,18 @@
 package com.kanban.client.view;
 
 import com.kanban.client.api.BoardApiClient;
+import com.kanban.client.api.TaskApiClient;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
 import com.kanban.common.dto.CreateBoardRequest;
+import com.kanban.common.dto.CreateTaskRequest;
 import com.kanban.common.dto.DuplicateBoardRequest;
+import com.kanban.common.dto.MoveTaskRequest;
 import com.kanban.common.dto.ProjectDto;
+import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
+import com.kanban.common.enums.TaskPriority;
+import com.kanban.common.enums.TaskType;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -28,9 +34,11 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Swing Kanban board canvas rendering project boards, ordered columns, color headers, and WIP limit controls.
@@ -38,6 +46,7 @@ import java.util.function.Supplier;
 public class BoardViewPanel extends JPanel {
 
     private final BoardApiClient boardApiClient;
+    private final TaskApiClient taskApiClient;
     private final String accessToken;
     private final Consumer<String> statusUpdater;
     private final Consumer<String> errorUpdater;
@@ -53,11 +62,13 @@ public class BoardViewPanel extends JPanel {
 
     public BoardViewPanel(
             BoardApiClient boardApiClient,
+            TaskApiClient taskApiClient,
             String accessToken,
             Consumer<String> statusUpdater,
             Consumer<String> errorUpdater
     ) {
         this.boardApiClient = boardApiClient;
+        this.taskApiClient = taskApiClient;
         this.accessToken = accessToken;
         this.statusUpdater = statusUpdater;
         this.errorUpdater = errorUpdater;
@@ -155,21 +166,35 @@ public class BoardViewPanel extends JPanel {
             JLabel empty = new JLabel("No active boards for this project. Click '+ Board' to create one.");
             empty.setBorder(BorderFactory.createEmptyBorder(24, 16, 16, 16));
             columnsCanvas.add(empty);
-        } else {
-            archiveBoardButton.setText(board.archived() ? "Restore Board" : "Archive Board");
-            for (BoardColumnDto col : board.columns()) {
-                columnsCanvas.add(createColumnCard(board, col));
-                columnsCanvas.add(Box.createHorizontalStrut(10));
-            }
+            columnsCanvas.revalidate();
+            columnsCanvas.repaint();
+            return;
+        }
+        archiveBoardButton.setText(board.archived() ? "Restore Board" : "Archive Board");
+        runAsync(
+                () -> taskApiClient.listBoardTasks(accessToken, board.id(), false),
+                tasks -> renderBoardWithTasks(board, tasks)
+        );
+    }
+
+    private void renderBoardWithTasks(BoardDto board, List<TaskDto> tasks) {
+        columnsCanvas.removeAll();
+        Map<Long, List<TaskDto>> tasksByColumn = tasks.stream()
+                .collect(Collectors.groupingBy(TaskDto::columnId));
+        for (BoardColumnDto col : board.columns()) {
+            List<TaskDto> colTasks = tasksByColumn.getOrDefault(col.id(), List.of());
+            columnsCanvas.add(createColumnCard(board, col, colTasks));
+            columnsCanvas.add(Box.createHorizontalStrut(10));
         }
         columnsCanvas.revalidate();
         columnsCanvas.repaint();
+        statusUpdater.accept("Loaded board '" + board.name() + "' with " + tasks.size() + " task(s).");
     }
 
-    private JPanel createColumnCard(BoardDto board, BoardColumnDto col) {
+    private JPanel createColumnCard(BoardDto board, BoardColumnDto col, List<TaskDto> tasks) {
         JPanel card = new JPanel(new BorderLayout(6, 8));
-        card.setPreferredSize(new Dimension(230, 380));
-        card.setMaximumSize(new Dimension(230, Integer.MAX_VALUE));
+        card.setPreferredSize(new Dimension(250, 420));
+        card.setMaximumSize(new Dimension(250, Integer.MAX_VALUE));
         card.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(parseColor(col.colorHex()), 2),
                 BorderFactory.createEmptyBorder(8, 10, 8, 10)
@@ -179,21 +204,103 @@ public class BoardViewPanel extends JPanel {
         JLabel nameLabel = new JLabel(col.name());
         nameLabel.setFont(nameLabel.getFont().deriveFont(Font.BOLD, 13f));
         String wipText = col.wipLimit() == null
-                ? col.taskCount() + " tasks"
-                : col.taskCount() + " / " + col.wipLimit() + " WIP";
+                ? tasks.size() + " tasks"
+                : tasks.size() + " / " + col.wipLimit() + " WIP";
         JLabel counterLabel = new JLabel(wipText);
         counterLabel.setFont(counterLabel.getFont().deriveFont(11f));
 
         header.add(nameLabel, BorderLayout.NORTH);
         header.add(counterLabel, BorderLayout.SOUTH);
 
-        JButton wipButton = new JButton("Set WIP Limit");
+        JPanel taskListPanel = new JPanel();
+        taskListPanel.setLayout(new BoxLayout(taskListPanel, BoxLayout.Y_AXIS));
+        for (TaskDto task : tasks) {
+            taskListPanel.add(createTaskCard(board, task));
+            taskListPanel.add(Box.createVerticalStrut(6));
+        }
+        taskListPanel.add(Box.createVerticalGlue());
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        JButton addTaskButton = new JButton("+ Task");
+        addTaskButton.addActionListener(e -> promptCreateTask(board, col));
+        JButton wipButton = new JButton("WIP");
         wipButton.addActionListener(e -> promptUpdateColumnWip(board, col));
+        footer.add(addTaskButton);
+        footer.add(wipButton);
 
         card.add(header, BorderLayout.NORTH);
-        card.add(new JLabel("<html><i>Status: " + col.statusCode() + "</i></html>"), BorderLayout.CENTER);
-        card.add(wipButton, BorderLayout.SOUTH);
+        card.add(new JScrollPane(taskListPanel), BorderLayout.CENTER);
+        card.add(footer, BorderLayout.SOUTH);
         return card;
+    }
+
+    private JPanel createTaskCard(BoardDto board, TaskDto task) {
+        JPanel item = new JPanel(new BorderLayout(4, 4));
+        item.setMaximumSize(new Dimension(Integer.MAX_VALUE, 96));
+        item.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(100, 116, 139, 120), 1),
+                BorderFactory.createEmptyBorder(6, 8, 6, 8)
+        ));
+
+        JLabel keyLabel = new JLabel(task.taskKey() + " · " + task.priority());
+        keyLabel.setFont(keyLabel.getFont().deriveFont(Font.BOLD, 11f));
+
+        JLabel titleLabel = new JLabel("<html>" + task.title() + "</html>");
+        titleLabel.setFont(titleLabel.getFont().deriveFont(12f));
+
+        JPanel bottom = new JPanel(new BorderLayout(4, 0));
+        JLabel progressLabel = new JLabel(task.completionPercent() + "%");
+        progressLabel.setFont(progressLabel.getFont().deriveFont(10f));
+        JButton moveButton = new JButton("Move");
+        moveButton.addActionListener(e -> promptMoveTask(board, task));
+        bottom.add(progressLabel, BorderLayout.WEST);
+        bottom.add(moveButton, BorderLayout.EAST);
+
+        item.add(keyLabel, BorderLayout.NORTH);
+        item.add(titleLabel, BorderLayout.CENTER);
+        item.add(bottom, BorderLayout.SOUTH);
+        return item;
+    }
+
+    private void promptCreateTask(BoardDto board, BoardColumnDto col) {
+        String title = JOptionPane.showInputDialog(this, "Task Title (" + col.name() + "):", "New Task",
+                JOptionPane.PLAIN_MESSAGE);
+        if (title == null || title.isBlank()) {
+            return;
+        }
+        runAsync(
+                () -> taskApiClient.createTask(accessToken, board.id(), new CreateTaskRequest(
+                        col.id(), null, title.trim(), null, TaskType.STANDARD, TaskPriority.MEDIUM,
+                        null, null, null, null, null, null, null, null)),
+                created -> loadBoards(currentProject.id(), board.id())
+        );
+    }
+
+    private void promptMoveTask(BoardDto board, TaskDto task) {
+        BoardColumnDto[] cols = board.columns().toArray(BoardColumnDto[]::new);
+        String[] names = board.columns().stream().map(BoardColumnDto::name).toArray(String[]::new);
+        Object selectedName = JOptionPane.showInputDialog(
+                this,
+                "Move " + task.taskKey() + " to column:",
+                "Move Task",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                names,
+                names.length > 0 ? names[0] : null
+        );
+        if (selectedName == null) {
+            return;
+        }
+        for (BoardColumnDto col : cols) {
+            if (col.name().equals(selectedName.toString())) {
+                runAsync(
+                        () -> taskApiClient.moveTask(accessToken, task.id(),
+                                new MoveTaskRequest(col.id(), null, task.version())),
+                        moved -> loadBoards(currentProject.id(), board.id())
+                );
+                return;
+            }
+        }
     }
 
     private void promptCreateBoard() {
