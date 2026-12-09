@@ -1,6 +1,7 @@
 package com.kanban.client;
 
 import com.kanban.client.api.AuthApiClient;
+import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.TenantApiClient;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.client.config.ThemeManager;
@@ -21,12 +22,15 @@ public final class Main {
         ClientConfig config = ClientConfig.loadDefault();
         AuthApiClient authApiClient = new AuthApiClient(config);
         TenantApiClient tenantApiClient = new TenantApiClient(config);
+        BoardApiClient boardApiClient = new BoardApiClient(config);
         SwingUtilities.invokeLater(() -> {
             ThemeManager.apply(config.defaultTheme());
             AuthFrame authFrame = new AuthFrame(
                     config,
                     authApiClient,
-                    session -> new MainFrame(config, session, authApiClient, tenantApiClient).setVisible(true)
+                    session -> new MainFrame(
+                            config, session, authApiClient, tenantApiClient, boardApiClient
+                    ).setVisible(true)
             );
             authFrame.setVisible(true);
         });

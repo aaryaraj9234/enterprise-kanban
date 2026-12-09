@@ -1,6 +1,7 @@
 package com.kanban.client.view;
 
 import com.kanban.client.api.AuthApiClient;
+import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.TenantApiClient;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.client.config.ThemeManager;
@@ -30,6 +31,7 @@ import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
@@ -52,6 +54,8 @@ public class MainFrame extends JFrame {
     private final AuthResponse session;
     private final AuthApiClient authApiClient;
     private final TenantApiClient tenantApiClient;
+    private final BoardApiClient boardApiClient;
+    private final BoardViewPanel boardViewPanel;
 
     private final JComboBox<OrganizationDto> orgCombo = new JComboBox<>();
     private final JComboBox<WorkspaceDto> workspaceCombo = new JComboBox<>();
@@ -75,13 +79,21 @@ public class MainFrame extends JFrame {
             ClientConfig config,
             AuthResponse session,
             AuthApiClient authApiClient,
-            TenantApiClient tenantApiClient
+            TenantApiClient tenantApiClient,
+            BoardApiClient boardApiClient
     ) {
         super("Enterprise Kanban Platform");
         this.config = config;
         this.session = session;
         this.authApiClient = authApiClient;
         this.tenantApiClient = tenantApiClient;
+        this.boardApiClient = boardApiClient;
+        this.boardViewPanel = new BoardViewPanel(
+                boardApiClient,
+                session.accessToken(),
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(1024, 680));
@@ -216,8 +228,16 @@ public class MainFrame extends JFrame {
         header.add(projectsTitle, BorderLayout.WEST);
         header.add(toolbar, BorderLayout.EAST);
 
+        JSplitPane splitPane = new JSplitPane(
+                JSplitPane.VERTICAL_SPLIT,
+                new JScrollPane(projectList),
+                boardViewPanel
+        );
+        splitPane.setDividerLocation(150);
+        splitPane.setResizeWeight(0.25);
+
         center.add(header, BorderLayout.NORTH);
-        center.add(new JScrollPane(projectList), BorderLayout.CENTER);
+        center.add(splitPane, BorderLayout.CENTER);
         return center;
     }
 
@@ -244,6 +264,11 @@ public class MainFrame extends JFrame {
         includeArchivedCheck.addActionListener(e -> {
             WorkspaceDto selected = (WorkspaceDto) workspaceCombo.getSelectedItem();
             loadProjects(selected != null ? selected.id() : null);
+        });
+        projectList.addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                boardViewPanel.setProject(projectList.getSelectedValue());
+            }
         });
         refreshButton.addActionListener(e -> {
             OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
@@ -299,6 +324,7 @@ public class MainFrame extends JFrame {
     private void loadProjects(Long workspaceId) {
         projectListModel.clear();
         if (workspaceId == null) {
+            boardViewPanel.setProject(null);
             return;
         }
         boolean includeArchived = includeArchivedCheck.isSelected();
@@ -308,6 +334,11 @@ public class MainFrame extends JFrame {
                 projects -> {
                     projectListModel.clear();
                     projects.forEach(projectListModel::addElement);
+                    if (!projects.isEmpty()) {
+                        projectList.setSelectedIndex(0);
+                    } else {
+                        boardViewPanel.setProject(null);
+                    }
                     showStatus("Loaded " + projects.size() + " project(s).", false);
                 }
         );
@@ -437,7 +468,9 @@ public class MainFrame extends JFrame {
                     AuthFrame authFrame = new AuthFrame(
                             config,
                             authApiClient,
-                            nextSession -> new MainFrame(config, nextSession, authApiClient, tenantApiClient).setVisible(true)
+                            nextSession -> new MainFrame(
+                                    config, nextSession, authApiClient, tenantApiClient, boardApiClient
+                            ).setVisible(true)
                     );
                     authFrame.setVisible(true);
                 }

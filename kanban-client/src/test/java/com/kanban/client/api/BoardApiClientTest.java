@@ -1,0 +1,81 @@
+package com.kanban.client.api;
+
+import com.kanban.common.dto.BoardColumnDto;
+import com.kanban.common.dto.BoardDto;
+import com.kanban.common.dto.CreateBoardRequest;
+import com.kanban.common.dto.UpdateBoardColumnRequest;
+import com.kanban.common.enums.WorkflowStatusCategory;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class BoardApiClientTest {
+
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createBoardPostsAndParsesColumns() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> response = mock(HttpResponse.class);
+
+        BoardDto expected = new BoardDto(
+                7L, 3L, 1L, "Default Workflow", "Sprint Board", false, false, 0L,
+                Instant.now(), Instant.now(),
+                List.of(new BoardColumnDto(10L, 7L, 2L, "TO_DO", WorkflowStatusCategory.TODO,
+                        "#3B82F6", "To Do", 0, 5, 0L, 0L))
+        );
+
+        when(response.statusCode()).thenReturn(201);
+        when(response.body()).thenReturn(objectMapper.writeValueAsString(expected));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+        BoardApiClient client = new BoardApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        BoardDto actual = client.createBoard("jwt", 3L, new CreateBoardRequest("Sprint Board", null, false));
+
+        assertEquals("Sprint Board", actual.name());
+        assertEquals(1, actual.columns().size());
+        assertEquals(5, actual.columns().get(0).wipLimit());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals("http://localhost:8080/api/v1/projects/3/boards", captor.getValue().uri().toString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void updateColumnSendsPutRequest() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> response = mock(HttpResponse.class);
+
+        BoardColumnDto expected = new BoardColumnDto(10L, 7L, 2L, "IN_PROGRESS",
+                WorkflowStatusCategory.IN_PROGRESS, "#F59E0B", "Active", 1, 3, 0L, 1L);
+
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn(objectMapper.writeValueAsString(expected));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+        BoardApiClient client = new BoardApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        BoardColumnDto actual = client.updateColumn("jwt", 7L, 10L, new UpdateBoardColumnRequest("Active", 3, 0L));
+
+        assertEquals(3, actual.wipLimit());
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals("http://localhost:8080/api/v1/boards/7/columns/10", captor.getValue().uri().toString());
+        assertEquals("PUT", captor.getValue().method());
+    }
+}
