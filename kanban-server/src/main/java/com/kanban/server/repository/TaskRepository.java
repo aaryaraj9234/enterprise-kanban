@@ -34,4 +34,7 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
 
     @EntityGraph(attributePaths = {"status", "column", "assignees", "watchers", "labels"})
     List<TaskEntity> findAllByColumnIdAndArchivedFalseOrderByPositionIndexAscIdAsc(Long columnId);
+
+    @EntityGraph(attributePaths = {"status", "assignees"})
+    List<TaskEntity> findAllByProjectIdAndArchivedFalseOrderByIdAsc(Long projectId);
 }

@@ -57,6 +57,7 @@ public class TaskService {
     private final DependencyEngine dependencyEngine;
     private final NotificationEngine notificationEngine;
     private final AutomationEngine automationEngine;
+    private final DomainEventPublisher domainEventPublisher;
     private final KanbanPermissionEvaluator permissionEvaluator;
     private final ActivityLogService activityLogService;
 
@@ -72,6 +73,7 @@ public class TaskService {
             DependencyEngine dependencyEngine,
             NotificationEngine notificationEngine,
             AutomationEngine automationEngine,
+            DomainEventPublisher domainEventPublisher,
             KanbanPermissionEvaluator permissionEvaluator,
             ActivityLogService activityLogService
     ) {
@@ -86,6 +88,7 @@ public class TaskService {
         this.dependencyEngine = dependencyEngine;
         this.notificationEngine = notificationEngine;
         this.automationEngine = automationEngine;
+        this.domainEventPublisher = domainEventPublisher;
         this.permissionEvaluator = permissionEvaluator;
         this.activityLogService = activityLogService;
     }
@@ -139,6 +142,7 @@ public class TaskService {
                 "TASK_CREATED", "TASK", saved.getId(),
                 Map.of("taskKey", saved.getTaskKey(), "title", saved.getTitle())
         );
+        domainEventPublisher.publishTaskEvent("TASK_CREATED", saved, actor.getUsername(), saved.getTitle());
         return toTaskDto(saved);
     }
 
@@ -219,6 +223,7 @@ public class TaskService {
                 saved.getId(),
                 Map.of("taskKey", saved.getTaskKey(), "title", saved.getTitle())
         );
+        domainEventPublisher.publishTaskEvent("TASK_UPDATED", saved, actor.getUsername(), saved.getTitle());
         return toTaskDto(saved);
     }
 
@@ -286,6 +291,8 @@ public class TaskService {
                 task.getId(),
                 Map.of("fromStatus", previousStatus, "toStatus", targetColumn.getStatus().getCode())
         );
+        domainEventPublisher.publishTaskEvent(
+                "TASK_MOVED", task, actor.getUsername(), previousStatus + " -> " + targetColumn.getStatus().getCode());
         return toTaskDto(task);
     }
 
