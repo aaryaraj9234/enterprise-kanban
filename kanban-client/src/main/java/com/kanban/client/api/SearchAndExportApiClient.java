@@ -1,0 +1,69 @@
+package com.kanban.client.api;
+
+import com.kanban.client.config.ClientConfig;
+import com.kanban.common.dto.PagedTaskResponse;
+import com.kanban.common.enums.TaskPriority;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+
+/**
+ * HTTP client for dynamic task search and CSV/PDF project exports.
+ */
+public class SearchAndExportApiClient {
+
+    private final JsonHttpExecutor http;
+
+    public SearchAndExportApiClient(ClientConfig config) {
+        this(
+                config.serverBaseUrl(),
+                Duration.ofSeconds(config.requestTimeoutSeconds()),
+                HttpClient.newBuilder()
+                        .connectTimeout(Duration.ofSeconds(config.connectTimeoutSeconds()))
+                        .build(),
+                JsonMapper.builder().build()
+        );
+    }
+
+    public SearchAndExportApiClient(
+            String baseUrl,
+            Duration requestTimeout,
+            HttpClient httpClient,
+            ObjectMapper objectMapper
+    ) {
+        this.http = new JsonHttpExecutor(baseUrl, requestTimeout, httpClient, objectMapper);
+    }
+
+    public PagedTaskResponse searchProjectTasks(
+            String accessToken,
+            Long projectId,
+            String query,
+            TaskPriority priority,
+            int page,
+            int size
+    ) {
+        StringBuilder path = new StringBuilder("/api/v1/projects/")
+                .append(projectId)
+                .append("/tasks/search?page=").append(page)
+                .append("&size=").append(size);
+        if (query != null && !query.isBlank()) {
+            path.append("&query=").append(URLEncoder.encode(query.trim(), StandardCharsets.UTF_8));
+        }
+        if (priority != null) {
+            path.append("&priority=").append(priority.name());
+        }
+        return http.send("GET", path.toString(), null, accessToken, PagedTaskResponse.class);
+    }
+
+    public byte[] exportCsv(String accessToken, Long projectId) {
+        return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/csv", accessToken);
+    }
+
+    public byte[] exportPdf(String accessToken, Long projectId) {
+        return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/pdf", accessToken);
+    }
+}

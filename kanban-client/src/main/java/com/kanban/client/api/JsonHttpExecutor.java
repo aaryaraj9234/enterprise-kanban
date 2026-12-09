@@ -50,6 +50,32 @@ final class JsonHttpExecutor {
         return objectMapper.readValue(raw, responseType);
     }
 
+    byte[] sendBytes(String method, String path, String accessToken) {
+        try {
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + path))
+                    .timeout(requestTimeout)
+                    .method(method, HttpRequest.BodyPublishers.noBody());
+            if (accessToken != null && !accessToken.isBlank()) {
+                builder.header("Authorization", "Bearer " + accessToken.trim());
+            }
+            HttpResponse<byte[]> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return response.body();
+            }
+            throw new AuthApiClient.ApiException(
+                    response.statusCode(), null, "Export failed with HTTP status " + response.statusCode());
+        } catch (AuthApiClient.ApiException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AuthApiClient.ApiException(0, null, "Request interrupted while contacting server", ex);
+        } catch (IOException ex) {
+            throw new AuthApiClient.ApiException(0, null,
+                    "Unable to reach server at " + baseUrl + ": " + ex.getMessage(), ex);
+        }
+    }
+
     private String executeRaw(String method, String path, Object body, String accessToken) {
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder()

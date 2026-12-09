@@ -1,9 +1,16 @@
 package com.kanban.client;
 
+import com.kanban.client.api.AnalyticsApiClient;
 import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
+import com.kanban.client.api.NotificationApiClient;
+import com.kanban.client.api.SearchAndExportApiClient;
+import com.kanban.client.api.SyncApiClient;
 import com.kanban.client.api.TaskApiClient;
 import com.kanban.client.api.TenantApiClient;
+import com.kanban.client.cache.LocalCacheService;
+import com.kanban.client.cache.SyncManager;
+import com.kanban.client.command.CommandManager;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.client.config.ThemeManager;
 import com.kanban.client.view.AuthFrame;
@@ -25,13 +32,21 @@ public final class Main {
         TenantApiClient tenantApiClient = new TenantApiClient(config);
         BoardApiClient boardApiClient = new BoardApiClient(config);
         TaskApiClient taskApiClient = new TaskApiClient(config);
+        SearchAndExportApiClient searchAndExportApiClient = new SearchAndExportApiClient(config);
+        NotificationApiClient notificationApiClient = new NotificationApiClient(config);
+        AnalyticsApiClient analyticsApiClient = new AnalyticsApiClient(config);
+        LocalCacheService localCacheService = new LocalCacheService(config.localCachePath());
+        SyncManager syncManager = new SyncManager(localCacheService, new SyncApiClient(config));
+        CommandManager commandManager = new CommandManager();
         SwingUtilities.invokeLater(() -> {
             ThemeManager.apply(config.defaultTheme());
             AuthFrame authFrame = new AuthFrame(
                     config,
                     authApiClient,
                     session -> new MainFrame(
-                            config, session, authApiClient, tenantApiClient, boardApiClient, taskApiClient
+                            config, session, authApiClient, tenantApiClient, boardApiClient, taskApiClient,
+                            searchAndExportApiClient, notificationApiClient, analyticsApiClient,
+                            syncManager, commandManager
                     ).setVisible(true)
             );
             authFrame.setVisible(true);

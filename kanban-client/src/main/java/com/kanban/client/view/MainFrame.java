@@ -1,12 +1,20 @@
 package com.kanban.client.view;
 
+import com.kanban.client.api.AnalyticsApiClient;
 import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
+import com.kanban.client.api.NotificationApiClient;
+import com.kanban.client.api.SearchAndExportApiClient;
+import com.kanban.client.api.SyncApiClient;
 import com.kanban.client.api.TaskApiClient;
 import com.kanban.client.api.TenantApiClient;
+import com.kanban.client.cache.LocalCacheService;
+import com.kanban.client.cache.SyncManager;
+import com.kanban.client.command.CommandManager;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.client.config.ThemeManager;
 import com.kanban.common.dto.AcceptInvitationRequest;
+import com.kanban.common.dto.AnalyticsOverviewDto;
 import com.kanban.common.dto.AuthResponse;
 import com.kanban.common.dto.CreateOrganizationRequest;
 import com.kanban.common.dto.CreateProjectRequest;
@@ -15,6 +23,7 @@ import com.kanban.common.dto.DuplicateProjectRequest;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.RefreshTokenRequest;
+import com.kanban.common.dto.SyncResultDto;
 import com.kanban.common.dto.WorkspaceDto;
 
 import javax.swing.BorderFactory;
@@ -36,6 +45,7 @@ import javax.swing.JSplitPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -51,13 +61,33 @@ import java.util.function.Supplier;
  */
 public class MainFrame extends JFrame {
 
+    private static final String CARD_BOARD = "BOARD";
+    private static final String CARD_LIST = "LIST";
+    private static final String CARD_TIMELINE = "TIMELINE";
+    private static final String CARD_ANALYTICS = "ANALYTICS";
+
     private final ClientConfig config;
     private final AuthResponse session;
     private final AuthApiClient authApiClient;
     private final TenantApiClient tenantApiClient;
     private final BoardApiClient boardApiClient;
     private final TaskApiClient taskApiClient;
+    private final SearchAndExportApiClient searchAndExportApiClient;
+    private final NotificationApiClient notificationApiClient;
+    private final AnalyticsApiClient analyticsApiClient;
+    private final SyncManager syncManager;
+    private final CommandManager commandManager;
     private final BoardViewPanel boardViewPanel;
+    private final ListViewPanel listViewPanel;
+    private final TimelineGanttPanel timelineGanttPanel;
+    private final AnalyticsPanel analyticsPanel = new AnalyticsPanel();
+
+    private final CardLayout viewCardLayout = new CardLayout();
+    private final JPanel viewCardsPanel = new JPanel(viewCardLayout);
+    private final JButton boardTabButton = new JButton("Board");
+    private final JButton listTabButton = new JButton("List");
+    private final JButton timelineTabButton = new JButton("Timeline");
+    private final JButton analyticsTabButton = new JButton("Analytics");
 
     private final JComboBox<OrganizationDto> orgCombo = new JComboBox<>();
     private final JComboBox<WorkspaceDto> workspaceCombo = new JComboBox<>();
@@ -72,10 +102,15 @@ public class MainFrame extends JFrame {
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
     private final JButton acceptInviteButton = new JButton("Join via Invite");
+    private final JButton notificationsButton = new JButton("Notifications");
+    private final JButton undoButton = new JButton("Undo");
+    private final JButton redoButton = new JButton("Redo");
+    private final JButton syncButton = new JButton("Sync Queue");
     private final JButton refreshButton = new JButton("Refresh");
     private final JButton signOutButton = new JButton("Sign Out");
 
     private boolean suppressingComboEvents;
+    private String activeViewCard = CARD_BOARD;
 
     public MainFrame(
             ClientConfig config,
@@ -85,6 +120,34 @@ public class MainFrame extends JFrame {
             BoardApiClient boardApiClient,
             TaskApiClient taskApiClient
     ) {
+        this(
+                config,
+                session,
+                authApiClient,
+                tenantApiClient,
+                boardApiClient,
+                taskApiClient,
+                new SearchAndExportApiClient(config),
+                new NotificationApiClient(config),
+                new AnalyticsApiClient(config),
+                new SyncManager(new LocalCacheService(config.localCachePath()), new SyncApiClient(config)),
+                new CommandManager()
+        );
+    }
+
+    public MainFrame(
+            ClientConfig config,
+            AuthResponse session,
+            AuthApiClient authApiClient,
+            TenantApiClient tenantApiClient,
+            BoardApiClient boardApiClient,
+            TaskApiClient taskApiClient,
+            SearchAndExportApiClient searchAndExportApiClient,
+            NotificationApiClient notificationApiClient,
+            AnalyticsApiClient analyticsApiClient,
+            SyncManager syncManager,
+            CommandManager commandManager
+    ) {
         super("Enterprise Kanban Platform");
         this.config = config;
         this.session = session;
@@ -92,11 +155,28 @@ public class MainFrame extends JFrame {
         this.tenantApiClient = tenantApiClient;
         this.boardApiClient = boardApiClient;
         this.taskApiClient = taskApiClient;
+        this.searchAndExportApiClient = searchAndExportApiClient;
+        this.notificationApiClient = notificationApiClient;
+        this.analyticsApiClient = analyticsApiClient;
+        this.syncManager = syncManager;
+        this.commandManager = commandManager;
         this.boardViewPanel = new BoardViewPanel(
                 boardApiClient,
                 taskApiClient,
                 session.accessToken(),
                 msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        this.boardViewPanel.setCommandManager(commandManager, this::updateUndoRedoButtons);
+        this.listViewPanel = new ListViewPanel(
+                searchAndExportApiClient,
+                session.accessToken(),
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        this.timelineGanttPanel = new TimelineGanttPanel(
+                searchAndExportApiClient,
+                session.accessToken(),
                 err -> showStatus(err, true)
         );
 
@@ -112,7 +192,9 @@ public class MainFrame extends JFrame {
         add(buildStatusBar(), BorderLayout.SOUTH);
 
         wireActions();
+        updateUndoRedoButtons();
         loadOrganizations(null);
+        refreshUnreadCount();
     }
 
     private void configureRenderers() {
@@ -165,6 +247,10 @@ public class MainFrame extends JFrame {
         JButton themeButton = new JButton("Toggle Theme");
         themeButton.addActionListener(e -> ThemeManager.toggle());
 
+        rightActions.add(undoButton);
+        rightActions.add(redoButton);
+        rightActions.add(syncButton);
+        rightActions.add(notificationsButton);
         rightActions.add(acceptInviteButton);
         rightActions.add(refreshButton);
         rightActions.add(themeButton);
@@ -233,10 +319,24 @@ public class MainFrame extends JFrame {
         header.add(projectsTitle, BorderLayout.WEST);
         header.add(toolbar, BorderLayout.EAST);
 
+        viewCardsPanel.add(boardViewPanel, CARD_BOARD);
+        viewCardsPanel.add(listViewPanel, CARD_LIST);
+        viewCardsPanel.add(timelineGanttPanel, CARD_TIMELINE);
+        viewCardsPanel.add(analyticsPanel, CARD_ANALYTICS);
+
+        JPanel workspaceArea = new JPanel(new BorderLayout(8, 8));
+        JPanel viewSwitcherBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        viewSwitcherBar.add(boardTabButton);
+        viewSwitcherBar.add(listTabButton);
+        viewSwitcherBar.add(timelineTabButton);
+        viewSwitcherBar.add(analyticsTabButton);
+        workspaceArea.add(viewSwitcherBar, BorderLayout.NORTH);
+        workspaceArea.add(viewCardsPanel, BorderLayout.CENTER);
+
         JSplitPane splitPane = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
                 new JScrollPane(projectList),
-                boardViewPanel
+                workspaceArea
         );
         splitPane.setDividerLocation(150);
         splitPane.setResizeWeight(0.25);
@@ -272,9 +372,21 @@ public class MainFrame extends JFrame {
         });
         projectList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
-                boardViewPanel.setProject(projectList.getSelectedValue());
+                ProjectDto selected = projectList.getSelectedValue();
+                boardViewPanel.setProject(selected);
+                listViewPanel.setProject(selected);
+                timelineGanttPanel.setProject(selected);
+                loadAnalyticsForProject(selected);
             }
         });
+        boardTabButton.addActionListener(e -> switchViewCard(CARD_BOARD));
+        listTabButton.addActionListener(e -> switchViewCard(CARD_LIST));
+        timelineTabButton.addActionListener(e -> switchViewCard(CARD_TIMELINE));
+        analyticsTabButton.addActionListener(e -> switchViewCard(CARD_ANALYTICS));
+        notificationsButton.addActionListener(e -> openNotificationsDialog());
+        undoButton.addActionListener(e -> executeUndo());
+        redoButton.addActionListener(e -> executeRedo());
+        syncButton.addActionListener(e -> flushOfflineQueue());
         refreshButton.addActionListener(e -> {
             OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
             loadOrganizations(selected != null ? selected.id() : null);
@@ -474,10 +586,126 @@ public class MainFrame extends JFrame {
                             config,
                             authApiClient,
                             nextSession -> new MainFrame(
-                                    config, nextSession, authApiClient, tenantApiClient, boardApiClient, taskApiClient
+                                    config, nextSession, authApiClient, tenantApiClient, boardApiClient, taskApiClient,
+                                    searchAndExportApiClient, notificationApiClient, analyticsApiClient,
+                                    syncManager, commandManager
                             ).setVisible(true)
                     );
                     authFrame.setVisible(true);
+                }
+        );
+    }
+
+    private void switchViewCard(String card) {
+        this.activeViewCard = card;
+        viewCardLayout.show(viewCardsPanel, card);
+        ProjectDto selected = projectList.getSelectedValue();
+        if (CARD_ANALYTICS.equals(card)) {
+            loadAnalyticsForProject(selected);
+        } else if (CARD_LIST.equals(card)) {
+            listViewPanel.reload();
+        } else if (CARD_TIMELINE.equals(card)) {
+            timelineGanttPanel.reload();
+        }
+    }
+
+    private void loadAnalyticsForProject(ProjectDto project) {
+        if (project == null) {
+            analyticsPanel.render(null);
+            return;
+        }
+        runAsync(
+                "Loading analytics...",
+                () -> analyticsApiClient.getProjectOverview(session.accessToken(), project.id()),
+                analyticsPanel::render
+        );
+    }
+
+    private void openNotificationsDialog() {
+        NotificationDialog dialog = new NotificationDialog(
+                this,
+                notificationApiClient,
+                session.accessToken(),
+                this::refreshUnreadCount,
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+    }
+
+    private void refreshUnreadCount() {
+        new SwingWorker<Long, Void>() {
+            @Override
+            protected Long doInBackground() {
+                return notificationApiClient.unreadCount(session.accessToken());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    long count = get();
+                    notificationsButton.setText("Notifications (" + count + ")");
+                } catch (Exception ignored) {
+                    notificationsButton.setText("Notifications");
+                }
+            }
+        }.execute();
+    }
+
+    private void updateUndoRedoButtons() {
+        undoButton.setEnabled(commandManager.canUndo());
+        redoButton.setEnabled(commandManager.canRedo());
+    }
+
+    private void executeUndo() {
+        if (!commandManager.canUndo()) {
+            return;
+        }
+        runAsync(
+                "Undoing last action...",
+                commandManager::undo,
+                desc -> {
+                    updateUndoRedoButtons();
+                    reloadActiveProjectViews();
+                    if (desc != null) {
+                        showStatus("Undid: " + desc, false);
+                    }
+                }
+        );
+    }
+
+    private void executeRedo() {
+        if (!commandManager.canRedo()) {
+            return;
+        }
+        runAsync(
+                "Redoing action...",
+                commandManager::redo,
+                desc -> {
+                    updateUndoRedoButtons();
+                    reloadActiveProjectViews();
+                    if (desc != null) {
+                        showStatus("Redid: " + desc, false);
+                    }
+                }
+        );
+    }
+
+    private void reloadActiveProjectViews() {
+        boardViewPanel.reload();
+        listViewPanel.reload();
+        timelineGanttPanel.reload();
+        if (CARD_ANALYTICS.equals(activeViewCard)) {
+            loadAnalyticsForProject(projectList.getSelectedValue());
+        }
+    }
+
+    private void flushOfflineQueue() {
+        runAsync(
+                "Synchronizing offline queue...",
+                () -> syncManager.flushPendingMutations(session.accessToken()),
+                (List<SyncResultDto> results) -> {
+                    showStatus("Synced " + results.size() + " offline mutation(s).", false);
+                    reloadActiveProjectViews();
                 }
         );
     }

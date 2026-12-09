@@ -2,6 +2,8 @@ package com.kanban.client.view;
 
 import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.TaskApiClient;
+import com.kanban.client.command.CommandManager;
+import com.kanban.client.command.UndoableCommand;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
 import com.kanban.common.dto.CreateBoardRequest;
@@ -36,6 +38,7 @@ import java.awt.Font;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -59,6 +62,20 @@ public class BoardViewPanel extends JPanel {
 
     private ProjectDto currentProject;
     private boolean suppressingEvents;
+    private CommandManager commandManager;
+    private Runnable onCommandHistoryChanged;
+
+    public void setCommandManager(CommandManager commandManager, Runnable onCommandHistoryChanged) {
+        this.commandManager = commandManager;
+        this.onCommandHistoryChanged = onCommandHistoryChanged;
+    }
+
+    public void reload() {
+        if (currentProject != null) {
+            BoardDto selected = (BoardDto) boardCombo.getSelectedItem();
+            loadBoards(currentProject.id(), selected != null ? selected.id() : null);
+        }
+    }
 
     public BoardViewPanel(
             BoardApiClient boardApiClient,
@@ -298,11 +315,51 @@ public class BoardViewPanel extends JPanel {
         }
         for (BoardColumnDto col : cols) {
             if (col.name().equals(selectedName.toString())) {
-                runAsync(
-                        () -> taskApiClient.moveTask(accessToken, task.id(),
-                                new MoveTaskRequest(col.id(), null, task.version())),
-                        moved -> loadBoards(currentProject.id(), board.id())
-                );
+                Long targetColumnId = col.id();
+                Long originalColumnId = task.columnId();
+                if (commandManager != null && originalColumnId != null && !originalColumnId.equals(targetColumnId)) {
+                    AtomicReference<TaskDto> latestTask = new AtomicReference<>(task);
+                    UndoableCommand moveCmd = new UndoableCommand() {
+                        @Override
+                        public void execute() {
+                            TaskDto current = latestTask.get();
+                            TaskDto updated = taskApiClient.moveTask(accessToken, current.id(),
+                                    new MoveTaskRequest(targetColumnId, null, current.version()));
+                            latestTask.set(updated);
+                        }
+
+                        @Override
+                        public void undo() {
+                            TaskDto current = latestTask.get();
+                            TaskDto reverted = taskApiClient.moveTask(accessToken, current.id(),
+                                    new MoveTaskRequest(originalColumnId, null, current.version()));
+                            latestTask.set(reverted);
+                        }
+
+                        @Override
+                        public String description() {
+                            return "Move " + task.taskKey() + " to " + col.name();
+                        }
+                    };
+                    runAsync(
+                            () -> {
+                                commandManager.execute(moveCmd);
+                                return latestTask.get();
+                            },
+                            moved -> {
+                                if (onCommandHistoryChanged != null) {
+                                    onCommandHistoryChanged.run();
+                                }
+                                loadBoards(currentProject.id(), board.id());
+                            }
+                    );
+                } else {
+                    runAsync(
+                            () -> taskApiClient.moveTask(accessToken, task.id(),
+                                    new MoveTaskRequest(targetColumnId, null, task.version())),
+                            moved -> loadBoards(currentProject.id(), board.id())
+                    );
+                }
                 return;
             }
         }

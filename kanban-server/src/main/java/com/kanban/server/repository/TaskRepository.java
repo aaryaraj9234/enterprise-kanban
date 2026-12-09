@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,4 +38,7 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
 
     @EntityGraph(attributePaths = {"status", "assignees"})
     List<TaskEntity> findAllByProjectIdAndArchivedFalseOrderByIdAsc(Long projectId);
+
+    @EntityGraph(attributePaths = {"status", "assignees", "watchers"})
+    List<TaskEntity> findAllByArchivedFalseAndDueDateIsNotNullAndDueDateLessThanEqual(LocalDate ceiling);
 }
