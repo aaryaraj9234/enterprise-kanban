@@ -5,6 +5,7 @@ import com.kanban.common.dto.CreateTaskRequest;
 import com.kanban.common.dto.MoveTaskRequest;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.UpdateTaskRequest;
+import com.kanban.common.enums.NotificationType;
 import com.kanban.common.enums.Role;
 import com.kanban.common.enums.TaskPriority;
 import com.kanban.common.enums.TaskType;
@@ -31,8 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Manages Kanban tasks, positioning, workflow-validated moves, duplication, and bulk operations.
@@ -51,6 +54,7 @@ public class TaskService {
     private final ChecklistItemRepository checklistItemRepository;
     private final WorkflowEngine workflowEngine;
     private final DependencyEngine dependencyEngine;
+    private final NotificationEngine notificationEngine;
     private final KanbanPermissionEvaluator permissionEvaluator;
     private final ActivityLogService activityLogService;
 
@@ -64,6 +68,7 @@ public class TaskService {
             ChecklistItemRepository checklistItemRepository,
             WorkflowEngine workflowEngine,
             DependencyEngine dependencyEngine,
+            NotificationEngine notificationEngine,
             KanbanPermissionEvaluator permissionEvaluator,
             ActivityLogService activityLogService
     ) {
@@ -76,6 +81,7 @@ public class TaskService {
         this.checklistItemRepository = checklistItemRepository;
         this.workflowEngine = workflowEngine;
         this.dependencyEngine = dependencyEngine;
+        this.notificationEngine = notificationEngine;
         this.permissionEvaluator = permissionEvaluator;
         this.activityLogService = activityLogService;
     }
@@ -122,6 +128,7 @@ public class TaskService {
         applyLabels(task.getLabels(), project.getId(), request.labelIds());
 
         TaskEntity saved = taskRepository.save(task);
+        notifyAssignedUsers(saved, actor, saved.getAssignees(), Set.of());
         activityLogService.record(
                 project.getWorkspace().getOrganization().getId(), project.getId(), saved.getId(), actor,
                 "TASK_CREATED", "TASK", saved.getId(),
@@ -174,7 +181,9 @@ public class TaskService {
         }
         task.setUpdatedBy(actor);
 
+        Set<Long> previousAssigneeIds = new HashSet<>();
         if (request.assigneeIds() != null) {
+            task.getAssignees().forEach(u -> previousAssigneeIds.add(u.getId()));
             task.getAssignees().clear();
             applyUsers(task.getAssignees(), request.assigneeIds());
         }
@@ -188,6 +197,9 @@ public class TaskService {
         }
 
         TaskEntity saved = taskRepository.saveAndFlush(task);
+        if (request.assigneeIds() != null) {
+            notifyAssignedUsers(saved, actor, saved.getAssignees(), previousAssigneeIds);
+        }
         activityLogService.record(
                 task.getProject().getWorkspace().getOrganization().getId(),
                 task.getProject().getId(),
@@ -350,9 +362,14 @@ public class TaskService {
                     if (request.assigneeId() == null) {
                         throw new IllegalArgumentException("Assignee ID is required for ASSIGN");
                     }
-                    task.getAssignees().add(findUserOrThrow(request.assigneeId()));
+                    UserEntity assignee = findUserOrThrow(request.assigneeId());
+                    boolean added = task.getAssignees().add(assignee);
                     task.setUpdatedBy(actor);
-                    results.add(toTaskDto(taskRepository.saveAndFlush(task)));
+                    TaskEntity saved = taskRepository.saveAndFlush(task);
+                    if (added) {
+                        notifyAssignedUsers(saved, actor, Set.of(assignee), Set.of());
+                    }
+                    results.add(toTaskDto(saved));
                 }
                 case MOVE -> {
                     if (request.targetColumnId() == null) {
@@ -363,6 +380,26 @@ public class TaskService {
             }
         }
         return results;
+    }
+
+    private void notifyAssignedUsers(
+            TaskEntity task,
+            UserEntity actor,
+            Set<UserEntity> currentAssignees,
+            Set<Long> previouslyAssignedIds
+    ) {
+        for (UserEntity assignee : currentAssignees) {
+            if (!assignee.getId().equals(actor.getId()) && !previouslyAssignedIds.contains(assignee.getId())) {
+                notificationEngine.notifyUser(
+                        assignee,
+                        NotificationType.TASK_ASSIGNED,
+                        "Assigned to " + task.getTaskKey(),
+                        actor.getUsername() + " assigned you to " + task.getTaskKey() + ": " + task.getTitle(),
+                        "TASK",
+                        task.getId()
+                );
+            }
+        }
     }
 
     private BoardColumnEntity resolveTargetColumn(Long boardId, Long requestedColumnId) {

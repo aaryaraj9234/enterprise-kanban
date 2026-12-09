@@ -21,6 +21,11 @@ public class TestDatabaseCleaner {
 
     @Transactional
     public void clean() {
+        jdbcTemplate.execute("DELETE FROM notifications");
+        jdbcTemplate.execute("DELETE FROM notification_preferences");
+        jdbcTemplate.execute("DELETE FROM attachments");
+        jdbcTemplate.execute("UPDATE comments SET parent_comment_id = NULL");
+        jdbcTemplate.execute("DELETE FROM comments");
         jdbcTemplate.execute("DELETE FROM task_dependencies");
         jdbcTemplate.execute("DELETE FROM checklist_items");
         jdbcTemplate.execute("DELETE FROM checklists");
