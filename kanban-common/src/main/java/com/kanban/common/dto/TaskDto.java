@@ -45,6 +45,7 @@ public record TaskDto(
         int completedSubtaskCount,
         int checklistItemCount,
         int completedChecklistItemCount,
-        int completionPercent
+        int completionPercent,
+        boolean blocked
 ) {
 }

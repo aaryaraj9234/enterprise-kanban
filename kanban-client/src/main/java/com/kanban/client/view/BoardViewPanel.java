@@ -237,13 +237,18 @@ public class BoardViewPanel extends JPanel {
     private JPanel createTaskCard(BoardDto board, TaskDto task) {
         JPanel item = new JPanel(new BorderLayout(4, 4));
         item.setMaximumSize(new Dimension(Integer.MAX_VALUE, 96));
+        Color borderColor = task.blocked() ? new Color(220, 68, 68) : new Color(100, 116, 139, 120);
         item.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(100, 116, 139, 120), 1),
+                BorderFactory.createLineBorder(borderColor, task.blocked() ? 2 : 1),
                 BorderFactory.createEmptyBorder(6, 8, 6, 8)
         ));
 
-        JLabel keyLabel = new JLabel(task.taskKey() + " · " + task.priority());
+        String headerText = task.taskKey() + " · " + task.priority() + (task.blocked() ? " · BLOCKED" : "");
+        JLabel keyLabel = new JLabel(headerText);
         keyLabel.setFont(keyLabel.getFont().deriveFont(Font.BOLD, 11f));
+        if (task.blocked()) {
+            keyLabel.setForeground(new Color(220, 68, 68));
+        }
 
         JLabel titleLabel = new JLabel("<html>" + task.title() + "</html>");
         titleLabel.setFont(titleLabel.getFont().deriveFont(12f));

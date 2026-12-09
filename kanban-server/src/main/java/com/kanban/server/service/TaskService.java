@@ -50,6 +50,7 @@ public class TaskService {
     private final SubtaskRepository subtaskRepository;
     private final ChecklistItemRepository checklistItemRepository;
     private final WorkflowEngine workflowEngine;
+    private final DependencyEngine dependencyEngine;
     private final KanbanPermissionEvaluator permissionEvaluator;
     private final ActivityLogService activityLogService;
 
@@ -62,6 +63,7 @@ public class TaskService {
             SubtaskRepository subtaskRepository,
             ChecklistItemRepository checklistItemRepository,
             WorkflowEngine workflowEngine,
+            DependencyEngine dependencyEngine,
             KanbanPermissionEvaluator permissionEvaluator,
             ActivityLogService activityLogService
     ) {
@@ -73,6 +75,7 @@ public class TaskService {
         this.subtaskRepository = subtaskRepository;
         this.checklistItemRepository = checklistItemRepository;
         this.workflowEngine = workflowEngine;
+        this.dependencyEngine = dependencyEngine;
         this.permissionEvaluator = permissionEvaluator;
         this.activityLogService = activityLogService;
     }
@@ -228,6 +231,7 @@ public class TaskService {
                     targetCount,
                     conditionContext
             );
+            dependencyEngine.validateTaskTransition(task, targetColumn.getStatus());
         }
 
         UserEntity actor = findUserOrThrow(actorId);
@@ -439,7 +443,8 @@ public class TaskService {
         int completedSubtasks = subtaskRepository.countByTaskIdAndCompletedTrue(entity.getId());
         int items = checklistItemRepository.countTotalByTaskId(entity.getId());
         int completedItems = checklistItemRepository.countCompletedByTaskId(entity.getId());
-        return TaskMapper.toTaskDto(entity, subtasks, completedSubtasks, items, completedItems);
+        boolean blocked = dependencyEngine.isTaskCurrentlyBlocked(entity);
+        return TaskMapper.toTaskDto(entity, subtasks, completedSubtasks, items, completedItems, blocked);
     }
 
     private TaskEntity findTaskWithAccess(Long userId, Long taskId, Role requiredRole) {

@@ -21,6 +21,7 @@ public class TestDatabaseCleaner {
 
     @Transactional
     public void clean() {
+        jdbcTemplate.execute("DELETE FROM task_dependencies");
         jdbcTemplate.execute("DELETE FROM checklist_items");
         jdbcTemplate.execute("DELETE FROM checklists");
         jdbcTemplate.execute("DELETE FROM subtasks");

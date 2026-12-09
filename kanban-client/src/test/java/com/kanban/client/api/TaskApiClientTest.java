@@ -38,7 +38,7 @@ class TaskApiClientTest {
                 10L, "KAN-1", 3L, 7L, 1L, 2L, "BACKLOG", "Backlog", null,
                 "Design schema", null, TaskType.STANDARD, TaskPriority.HIGH, null, null,
                 null, BigDecimal.ZERO, 0, null, null, false, 1L, 1L, 0L, Instant.now(), Instant.now(),
-                List.of(), List.of(), List.of(), 0, 0, 0, 0, 0
+                List.of(), List.of(), List.of(), 0, 0, 0, 0, 0, false
         );
 
         when(response.statusCode()).thenReturn(201);
@@ -66,7 +66,7 @@ class TaskApiClientTest {
                 10L, "KAN-1", 3L, 7L, 2L, 3L, "TO_DO", "To Do", null,
                 "Design schema", null, TaskType.STANDARD, TaskPriority.HIGH, null, null,
                 null, BigDecimal.ZERO, 0, null, null, false, 1L, 1L, 1L, Instant.now(), Instant.now(),
-                List.of(), List.of(), List.of(), 0, 0, 0, 0, 0
+                List.of(), List.of(), List.of(), 0, 0, 0, 0, 0, false
         );
 
         when(response.statusCode()).thenReturn(200);

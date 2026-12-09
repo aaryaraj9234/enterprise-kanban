@@ -4,11 +4,13 @@ import com.kanban.common.dto.ChecklistDto;
 import com.kanban.common.dto.ChecklistItemDto;
 import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.SubtaskDto;
+import com.kanban.common.dto.TaskDependencyDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.server.model.ChecklistEntity;
 import com.kanban.server.model.ChecklistItemEntity;
 import com.kanban.server.model.LabelEntity;
 import com.kanban.server.model.SubtaskEntity;
+import com.kanban.server.model.TaskDependencyEntity;
 import com.kanban.server.model.TaskEntity;
 import com.kanban.server.model.UserEntity;
 
@@ -66,12 +68,37 @@ public final class TaskMapper {
         );
     }
 
+    public static TaskDependencyDto toDependencyDto(TaskDependencyEntity dep, boolean currentlyBlocking) {
+        TaskEntity pred = dep.getPredecessorTask();
+        TaskEntity succ = dep.getSuccessorTask();
+        UserEntity approver = dep.getOverrideApprovedBy();
+        boolean predTerminal = pred.getStatus().isTerminal()
+                || pred.getStatus().getCategory() == com.kanban.common.enums.WorkflowStatusCategory.DONE;
+        return new TaskDependencyDto(
+                dep.getId(),
+                pred.getId(),
+                pred.getTaskKey(),
+                pred.getTitle(),
+                predTerminal,
+                succ.getId(),
+                succ.getTaskKey(),
+                succ.getTitle(),
+                dep.getDependencyType(),
+                currentlyBlocking,
+                approver != null ? approver.getId() : null,
+                approver != null ? approver.getUsername() : null,
+                dep.getOverrideReason(),
+                dep.getCreatedAt()
+        );
+    }
+
     public static TaskDto toTaskDto(
             TaskEntity entity,
             int subtaskCount,
             int completedSubtaskCount,
             int checklistItemCount,
-            int completedChecklistItemCount
+            int completedChecklistItemCount,
+            boolean blocked
     ) {
         int totalUnits = subtaskCount + checklistItemCount;
         int completedUnits = completedSubtaskCount + completedChecklistItemCount;
@@ -111,7 +138,8 @@ public final class TaskMapper {
                 completedSubtaskCount,
                 checklistItemCount,
                 completedChecklistItemCount,
-                completionPercent
+                completionPercent,
+                blocked
         );
     }
 }
