@@ -10,6 +10,7 @@ A desktop-first, client-server project management and collaboration platform bui
 ## Documentation
 - [Software Requirements Specification](docs/SRS.md)
 - [System Architecture](docs/ARCHITECTURE.md)
+- [Database Architecture & ER Design](docs/DATABASE.md)
 - [UML & Architecture Diagrams](docs/UML_DIAGRAMS.md)
 
 ## Development Phase Tracker
@@ -17,7 +18,8 @@ A desktop-first, client-server project management and collaboration platform bui
 | :---: | :--- | :--- |
 | 1 | Requirement Analysis and Architecture | Completed |
 | 2 | Maven Multi-Module Setup | Completed |
-| 3–30 | Core Implementation, Testing & Packaging | Pending |
+| 3 | Database Architecture | Completed |
+| 4–30 | Core Implementation, Testing & Packaging | Pending |
 
 ## Quick Build
 ```powershell
