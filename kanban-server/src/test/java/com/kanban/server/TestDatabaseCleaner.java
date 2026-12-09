@@ -21,6 +21,10 @@ public class TestDatabaseCleaner {
 
     @Transactional
     public void clean() {
+        jdbcTemplate.execute("DELETE FROM automation_executions");
+        jdbcTemplate.execute("DELETE FROM automation_rules");
+        jdbcTemplate.execute("DELETE FROM saved_filters");
+        jdbcTemplate.execute("DELETE FROM time_entries");
         jdbcTemplate.execute("DELETE FROM notifications");
         jdbcTemplate.execute("DELETE FROM notification_preferences");
         jdbcTemplate.execute("DELETE FROM attachments");

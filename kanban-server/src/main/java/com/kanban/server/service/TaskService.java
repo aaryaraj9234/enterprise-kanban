@@ -5,6 +5,7 @@ import com.kanban.common.dto.CreateTaskRequest;
 import com.kanban.common.dto.MoveTaskRequest;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.UpdateTaskRequest;
+import com.kanban.common.enums.AutomationTriggerType;
 import com.kanban.common.enums.NotificationType;
 import com.kanban.common.enums.Role;
 import com.kanban.common.enums.TaskPriority;
@@ -55,6 +56,7 @@ public class TaskService {
     private final WorkflowEngine workflowEngine;
     private final DependencyEngine dependencyEngine;
     private final NotificationEngine notificationEngine;
+    private final AutomationEngine automationEngine;
     private final KanbanPermissionEvaluator permissionEvaluator;
     private final ActivityLogService activityLogService;
 
@@ -69,6 +71,7 @@ public class TaskService {
             WorkflowEngine workflowEngine,
             DependencyEngine dependencyEngine,
             NotificationEngine notificationEngine,
+            AutomationEngine automationEngine,
             KanbanPermissionEvaluator permissionEvaluator,
             ActivityLogService activityLogService
     ) {
@@ -82,6 +85,7 @@ public class TaskService {
         this.workflowEngine = workflowEngine;
         this.dependencyEngine = dependencyEngine;
         this.notificationEngine = notificationEngine;
+        this.automationEngine = automationEngine;
         this.permissionEvaluator = permissionEvaluator;
         this.activityLogService = activityLogService;
     }
@@ -129,6 +133,7 @@ public class TaskService {
 
         TaskEntity saved = taskRepository.save(task);
         notifyAssignedUsers(saved, actor, saved.getAssignees(), Set.of());
+        automationEngine.fireTrigger(AutomationTriggerType.TASK_CREATED, saved, actor);
         activityLogService.record(
                 project.getWorkspace().getOrganization().getId(), project.getId(), saved.getId(), actor,
                 "TASK_CREATED", "TASK", saved.getId(),
@@ -169,6 +174,7 @@ public class TaskService {
         if (request.taskType() != null) {
             task.setTaskType(request.taskType());
         }
+        TaskPriority previousPriority = task.getPriority();
         if (request.priority() != null) {
             task.setPriority(request.priority());
         }
@@ -199,6 +205,9 @@ public class TaskService {
         TaskEntity saved = taskRepository.saveAndFlush(task);
         if (request.assigneeIds() != null) {
             notifyAssignedUsers(saved, actor, saved.getAssignees(), previousAssigneeIds);
+        }
+        if (request.priority() != null && request.priority() != previousPriority) {
+            automationEngine.fireTrigger(AutomationTriggerType.PRIORITY_CHANGED, saved, actor);
         }
         activityLogService.record(
                 task.getProject().getWorkspace().getOrganization().getId(),
@@ -263,6 +272,9 @@ public class TaskService {
             targetTasks.get(i).setPositionIndex(i);
         }
         taskRepository.saveAllAndFlush(targetTasks);
+        if (changingColumn) {
+            automationEngine.fireTrigger(AutomationTriggerType.TASK_MOVED, task, actor);
+        }
 
         activityLogService.record(
                 task.getProject().getWorkspace().getOrganization().getId(),
