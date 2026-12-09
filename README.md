@@ -19,7 +19,8 @@ A desktop-first, client-server project management and collaboration platform bui
 | 1 | Requirement Analysis and Architecture | Completed |
 | 2 | Maven Multi-Module Setup | Completed |
 | 3 | Database Architecture | Completed |
-| 4–30 | Core Implementation, Testing & Packaging | Pending |
+| 4 | Database Connectivity and Migrations | Completed |
+| 5–30 | Core Implementation, Testing & Packaging | Pending |
 
 ## Quick Build
 ```powershell
