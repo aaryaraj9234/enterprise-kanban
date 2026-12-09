@@ -31,3 +31,15 @@ management:
 kanban:
   app:
     version: 0.1.0-SNAPSHOT
+  storage:
+    root-dir: ${KANBAN_STORAGE_DIR:./storage}
+  security:
+    jwt:
+      secret: ${JWT_SECRET:ZGV2LW9ubHkta2FuYmFuLWp3dC1zZWNyZXQta2V5LXBsZWFzZS1vdmVycmlkZS1pbi1wcm9kLTIwMjY=}
+      access-ttl-seconds: 900
+      refresh-ttl-seconds: 604800
+    auth:
+      max-failed-attempts: 5
+      lockout-minutes: 15
+      expose-reset-token-in-dev: false
+      rate-limit-per-minute: 30

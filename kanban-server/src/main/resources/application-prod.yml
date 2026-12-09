@@ -12,6 +12,13 @@ spring:
       idle-timeout: 300000
       max-lifetime: 1200000
 
+kanban:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+    auth:
+      expose-reset-token-in-dev: false
+
 logging:
   level:
     com.kanban: INFO

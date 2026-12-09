@@ -13,6 +13,11 @@ spring:
       max-lifetime: 1200000
       leak-detection-threshold: 15000
 
+kanban:
+  security:
+    auth:
+      expose-reset-token-in-dev: true
+
 logging:
   level:
     com.kanban: DEBUG
