@@ -16,5 +16,10 @@ A desktop-first, client-server project management and collaboration platform bui
 | Phase | Title | Status |
 | :---: | :--- | :--- |
 | 1 | Requirement Analysis and Architecture | Completed |
-| 2 | Maven Multi-Module Setup | Pending |
+| 2 | Maven Multi-Module Setup | Completed |
 | 3–30 | Core Implementation, Testing & Packaging | Pending |
+
+## Quick Build
+```powershell
+.\mvnw.cmd test
+```

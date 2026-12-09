@@ -1,0 +1,4 @@
+logging:
+  level:
+    com.kanban: DEBUG
+    org.springframework.web: INFO
