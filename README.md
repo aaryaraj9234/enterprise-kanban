@@ -35,6 +35,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 17 | Profile/Avatar Settings, Workflow Builder & Offline Sync Conflicts UI | Completed |
 | 18 | Organization Members/Teams/Invitations/Audit & Project Labels UI | Completed |
 | 19 | Multi-Select Bulk Task Actions, Live STOMP Integration & Docker Compose | Completed |
+| 20 | Dependency Manager Overrides, Comment Reply/Edit/Delete & Analytics Date Filter | Completed |
 
 ## Quick Build & Run
 ```powershell

@@ -11,11 +11,13 @@ import com.kanban.common.dto.CreateChecklistRequest;
 import com.kanban.common.dto.CreateCommentRequest;
 import com.kanban.common.dto.CreateDependencyRequest;
 import com.kanban.common.dto.CreateSubtaskRequest;
+import com.kanban.common.dto.DependencyOverrideRequest;
 import com.kanban.common.dto.ManualTimeEntryRequest;
 import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.TimeEntryDto;
+import com.kanban.common.dto.UpdateCommentRequest;
 import com.kanban.common.dto.UpdateSubtaskRequest;
 import com.kanban.common.dto.UpdateTaskRequest;
 import com.kanban.common.enums.DependencyType;
@@ -31,6 +33,7 @@ import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
@@ -76,15 +79,20 @@ public class TaskDetailDialog extends JDialog {
     private final JTextField estHoursField = new JTextField(8);
     private final JButton saveDetailsButton = new JButton("Save Changes");
 
-    private final DefaultListModel<String> commentListModel = new DefaultListModel<>();
+    private final DefaultListModel<CommentDto> commentListModel = new DefaultListModel<>();
+    private final JList<CommentDto> commentList = new JList<>(commentListModel);
     private final JTextArea newCommentArea = new JTextArea(3, 30);
     private final JButton postCommentButton = new JButton("Post Comment");
+    private final JButton replyCommentButton = new JButton("Reply Selected");
+    private final JButton editCommentButton = new JButton("Edit Selected");
+    private final JButton deleteCommentButton = new JButton("Delete Selected");
 
     private final DefaultListModel<TaskDependencyDto> depListModel = new DefaultListModel<>();
     private final JList<TaskDependencyDto> depList = new JList<>(depListModel);
     private final JTextField predecessorIdField = new JTextField(8);
     private final JComboBox<DependencyType> depTypeCombo = new JComboBox<>(DependencyType.values());
     private final JButton addDepButton = new JButton("Add Predecessor");
+    private final JButton overrideDepButton = new JButton("Manager Override");
     private final JButton removeDepButton = new JButton("Remove Selected");
 
     private final DefaultListModel<String> timeListModel = new DefaultListModel<>();
@@ -247,17 +255,47 @@ public class TaskDetailDialog extends JDialog {
         JPanel panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
-        JList<String> list = new JList<>(commentListModel);
+        commentList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof CommentDto c) {
+                    String prefix = c.parentCommentId() != null ? "  [Reply -> #" + c.parentCommentId() + "] " : "";
+                    String flags = (c.deleted() ? " [DELETED]" : "") + (c.edited() ? " (edited)" : "");
+                    setText(prefix + "#" + c.id() + " " + c.authorFullName() + " (@" + c.authorUsername() + "): "
+                            + c.body() + flags);
+                }
+                return this;
+            }
+        });
+
         JPanel compose = new JPanel(new BorderLayout(6, 6));
         newCommentArea.setLineWrap(true);
         newCommentArea.setWrapStyleWord(true);
-        compose.add(new JScrollPane(newCommentArea), BorderLayout.CENTER);
-        compose.add(postCommentButton, BorderLayout.EAST);
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        btnPanel.add(replyCommentButton);
+        btnPanel.add(editCommentButton);
+        btnPanel.add(deleteCommentButton);
+        btnPanel.add(postCommentButton);
 
-        panel.add(new JScrollPane(list), BorderLayout.CENTER);
+        compose.add(new JScrollPane(newCommentArea), BorderLayout.CENTER);
+        compose.add(btnPanel, BorderLayout.SOUTH);
+
+        panel.add(new JScrollPane(commentList), BorderLayout.CENTER);
         panel.add(compose, BorderLayout.SOUTH);
 
-        postCommentButton.addActionListener(e -> postComment());
+        postCommentButton.addActionListener(e -> postComment(null));
+        replyCommentButton.addActionListener(e -> {
+            CommentDto selected = commentList.getSelectedValue();
+            if (selected == null) {
+                onError.accept("Select a comment to reply to.");
+                return;
+            }
+            postComment(selected.id());
+        });
+        editCommentButton.addActionListener(e -> editSelectedComment());
+        deleteCommentButton.addActionListener(e -> deleteSelectedComment());
         return panel;
     }
 
@@ -265,17 +303,35 @@ public class TaskDetailDialog extends JDialog {
         JPanel panel = new JPanel(new BorderLayout(8, 8));
         panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
+        depList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof TaskDependencyDto d) {
+                    String status = d.overrideReason() != null && !d.overrideReason().isBlank()
+                            ? " [OVERRIDDEN by @" + d.overrideApprovedByUsername() + ": " + d.overrideReason() + "]"
+                            : (d.currentlyBlocking() ? " [BLOCKING]" : " [CLEAR]");
+                    setText(d.predecessorTaskKey() + " -> " + d.successorTaskKey()
+                            + " (" + d.dependencyType() + ")" + status);
+                }
+                return this;
+            }
+        });
+
         JPanel form = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         form.add(new JLabel("Predecessor Task ID:"));
         form.add(predecessorIdField);
         form.add(depTypeCombo);
         form.add(addDepButton);
+        form.add(overrideDepButton);
         form.add(removeDepButton);
 
         panel.add(new JScrollPane(depList), BorderLayout.CENTER);
         panel.add(form, BorderLayout.SOUTH);
 
         addDepButton.addActionListener(e -> addDependency());
+        overrideDepButton.addActionListener(e -> overrideSelectedDependency());
         removeDepButton.addActionListener(e -> removeSelectedDependency());
         return panel;
     }
@@ -371,7 +427,7 @@ public class TaskDetailDialog extends JDialog {
                 try {
                     commentListModel.clear();
                     for (CommentDto c : get()) {
-                        commentListModel.addElement(c.authorFullName() + " (@" + c.authorUsername() + "): " + c.body());
+                        commentListModel.addElement(c);
                     }
                 } catch (Exception ex) {
                     handleWorkerError("Failed to load comments", ex);
@@ -380,7 +436,7 @@ public class TaskDetailDialog extends JDialog {
         }.execute();
     }
 
-    private void postComment() {
+    private void postComment(Long parentCommentId) {
         String body = newCommentArea.getText() == null ? "" : newCommentArea.getText().trim();
         if (body.isEmpty()) {
             onError.accept("Enter a comment before posting.");
@@ -390,7 +446,8 @@ public class TaskDetailDialog extends JDialog {
         new SwingWorker<CommentDto, Void>() {
             @Override
             protected CommentDto doInBackground() {
-                return collaborationApiClient.addComment(accessToken, task.id(), new CreateCommentRequest(null, body));
+                return collaborationApiClient.addComment(
+                        accessToken, task.id(), new CreateCommentRequest(parentCommentId, body));
             }
 
             @Override
@@ -402,6 +459,59 @@ public class TaskDetailDialog extends JDialog {
                     loadComments();
                 } catch (Exception ex) {
                     handleWorkerError("Failed to post comment", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void editSelectedComment() {
+        CommentDto selected = commentList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select a comment to edit.");
+            return;
+        }
+        String updated = JOptionPane.showInputDialog(this, "Edit Comment:", selected.body());
+        if (updated == null || updated.isBlank()) {
+            return;
+        }
+        new SwingWorker<CommentDto, Void>() {
+            @Override
+            protected CommentDto doInBackground() {
+                return collaborationApiClient.updateComment(
+                        accessToken, selected.id(), new UpdateCommentRequest(updated.trim(), selected.version()));
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    loadComments();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to edit comment", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void deleteSelectedComment() {
+        CommentDto selected = commentList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select a comment to delete.");
+            return;
+        }
+        new SwingWorker<CommentDto, Void>() {
+            @Override
+            protected CommentDto doInBackground() {
+                return collaborationApiClient.deleteComment(accessToken, selected.id());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    loadComments();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to delete comment", ex);
                 }
             }
         }.execute();
@@ -457,6 +567,44 @@ public class TaskDetailDialog extends JDialog {
                     }
                 } catch (Exception ex) {
                     handleWorkerError("Failed to add dependency", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void overrideSelectedDependency() {
+        TaskDependencyDto selected = depList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select a dependency first.");
+            return;
+        }
+        String reason = JOptionPane.showInputDialog(this,
+                "Override reason (min 5 chars, PM/Admin only):", "Manager Dependency Override", JOptionPane.PLAIN_MESSAGE);
+        if (reason == null || reason.trim().length() < 5) {
+            if (reason != null) {
+                onError.accept("Override reason must be at least 5 characters.");
+            }
+            return;
+        }
+        overrideDepButton.setEnabled(false);
+        new SwingWorker<TaskDependencyDto, Void>() {
+            @Override
+            protected TaskDependencyDto doInBackground() {
+                return collaborationApiClient.recordDependencyOverride(
+                        accessToken, selected.id(), new DependencyOverrideRequest(reason.trim()));
+            }
+
+            @Override
+            protected void done() {
+                overrideDepButton.setEnabled(true);
+                try {
+                    get();
+                    loadDependencies();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to override dependency", ex);
                 }
             }
         }.execute();

@@ -7,6 +7,7 @@ import com.kanban.common.dto.CreateAutomationRuleRequest;
 import com.kanban.common.dto.CreateCommentRequest;
 import com.kanban.common.dto.CreateDependencyRequest;
 import com.kanban.common.dto.CreateSubtaskRequest;
+import com.kanban.common.dto.DependencyOverrideRequest;
 import com.kanban.common.dto.ManualTimeEntryRequest;
 import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
@@ -144,5 +145,27 @@ class CollaborationApiClientTest {
         verify(httpClient, org.mockito.Mockito.times(3)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
         assertTrue(captor.getAllValues().get(1).headers().firstValue("Content-Type")
                 .orElse("").startsWith("multipart/form-data; boundary="));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recordsDependencyOverrideReason() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> response = mock(HttpResponse.class);
+
+        TaskDependencyDto overridden = new TaskDependencyDto(
+                20L, 4L, "KAN-4", "Design API", false, 5L, "KAN-5", "Build Client",
+                DependencyType.FINISH_TO_START, false, 1L, "pm", "Hotfix release approved", Instant.now()
+        );
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn(objectMapper.writeValueAsString(overridden));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+        CollaborationApiClient client = new CollaborationApiClient(
+                "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        TaskDependencyDto actual = client.recordDependencyOverride(
+                "jwt", 20L, new DependencyOverrideRequest("Hotfix release approved"));
+
+        assertEquals("Hotfix release approved", actual.overrideReason());
     }
 }

@@ -7,26 +7,86 @@ import org.jfree.chart.JFreeChart;
 import org.jfree.data.category.DefaultCategoryDataset;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextField;
 import java.awt.BorderLayout;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.time.LocalDate;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
- * JFreeChart-powered project analytics panel displaying KPIs and status/priority charts.
+ * JFreeChart-powered project analytics panel displaying KPIs, date-range filtering, and status/priority charts.
  */
 public class AnalyticsPanel extends JPanel {
 
     private final JLabel kpiLabel = new JLabel("Select a project to view analytics.");
     private final JPanel chartsContainer = new JPanel(new GridLayout(1, 2, 12, 12));
+    private final JTextField fromField = new JTextField(10);
+    private final JTextField toField = new JTextField(10);
+    private final JButton applyRangeButton = new JButton("Apply Range");
+    private final JButton clearRangeButton = new JButton("Reset");
+
+    private BiConsumer<LocalDate, LocalDate> onRangeChanged;
+    private Consumer<String> onError;
 
     public AnalyticsPanel() {
         setLayout(new BorderLayout(8, 8));
         setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         kpiLabel.setFont(kpiLabel.getFont().deriveFont(Font.BOLD, 13f));
-        add(kpiLabel, BorderLayout.NORTH);
+
+        JPanel top = new JPanel(new BorderLayout(8, 4));
+        JPanel filterBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        filterBar.add(new JLabel("From (YYYY-MM-DD):"));
+        filterBar.add(fromField);
+        filterBar.add(new JLabel("To:"));
+        filterBar.add(toField);
+        filterBar.add(applyRangeButton);
+        filterBar.add(clearRangeButton);
+
+        top.add(kpiLabel, BorderLayout.WEST);
+        top.add(filterBar, BorderLayout.EAST);
+
+        add(top, BorderLayout.NORTH);
         add(chartsContainer, BorderLayout.CENTER);
+
+        applyRangeButton.addActionListener(e -> triggerRangeReload());
+        clearRangeButton.addActionListener(e -> {
+            fromField.setText("");
+            toField.setText("");
+            triggerRangeReload();
+        });
+    }
+
+    public void setRangeListener(BiConsumer<LocalDate, LocalDate> onRangeChanged, Consumer<String> onError) {
+        this.onRangeChanged = onRangeChanged;
+        this.onError = onError;
+    }
+
+    public LocalDate getFromDateOrNull() {
+        return fromField.getText().isBlank() ? null : LocalDate.parse(fromField.getText().trim());
+    }
+
+    public LocalDate getToDateOrNull() {
+        return toField.getText().isBlank() ? null : LocalDate.parse(toField.getText().trim());
+    }
+
+    private void triggerRangeReload() {
+        try {
+            LocalDate from = getFromDateOrNull();
+            LocalDate to = getToDateOrNull();
+            if (onRangeChanged != null) {
+                onRangeChanged.accept(from, to);
+            }
+        } catch (Exception ex) {
+            if (onError != null) {
+                onError.accept("Invalid date range format (use YYYY-MM-DD).");
+            }
+        }
     }
 
     public void render(AnalyticsOverviewDto overview) {

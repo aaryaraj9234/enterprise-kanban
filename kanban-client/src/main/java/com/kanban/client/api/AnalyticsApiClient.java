@@ -7,6 +7,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.LocalDate;
 
 /**
  * HTTP client for project analytics KPI endpoints.
@@ -31,7 +32,20 @@ public class AnalyticsApiClient {
     }
 
     public AnalyticsOverviewDto getProjectOverview(String accessToken, Long projectId) {
-        return http.send("GET", "/api/v1/projects/" + projectId + "/analytics", null, accessToken,
-                AnalyticsOverviewDto.class);
+        return getProjectOverview(accessToken, projectId, null, null);
+    }
+
+    public AnalyticsOverviewDto getProjectOverview(
+            String accessToken, Long projectId, LocalDate from, LocalDate to) {
+        StringBuilder path = new StringBuilder("/api/v1/projects/").append(projectId).append("/analytics");
+        boolean hasParam = false;
+        if (from != null) {
+            path.append("?from=").append(from);
+            hasParam = true;
+        }
+        if (to != null) {
+            path.append(hasParam ? "&" : "?").append("to=").append(to);
+        }
+        return http.send("GET", path.toString(), null, accessToken, AnalyticsOverviewDto.class);
     }
 }

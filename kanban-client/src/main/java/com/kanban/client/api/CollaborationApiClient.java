@@ -13,10 +13,12 @@ import com.kanban.common.dto.CreateChecklistRequest;
 import com.kanban.common.dto.CreateCommentRequest;
 import com.kanban.common.dto.CreateDependencyRequest;
 import com.kanban.common.dto.CreateSubtaskRequest;
+import com.kanban.common.dto.DependencyOverrideRequest;
 import com.kanban.common.dto.ManualTimeEntryRequest;
 import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
 import com.kanban.common.dto.TimeEntryDto;
+import com.kanban.common.dto.UpdateCommentRequest;
 import com.kanban.common.dto.UpdateSubtaskRequest;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -56,12 +58,26 @@ public class CollaborationApiClient {
         return http.send("POST", "/api/v1/tasks/" + taskId + "/comments", request, accessToken, CommentDto.class);
     }
 
+    public CommentDto updateComment(String accessToken, Long commentId, UpdateCommentRequest request) {
+        return http.send("PUT", "/api/v1/comments/" + commentId, request, accessToken, CommentDto.class);
+    }
+
+    public CommentDto deleteComment(String accessToken, Long commentId) {
+        return http.send("DELETE", "/api/v1/comments/" + commentId, null, accessToken, CommentDto.class);
+    }
+
     public List<TaskDependencyDto> listTaskDependencies(String accessToken, Long taskId) {
         return http.send("GET", "/api/v1/tasks/" + taskId + "/dependencies", null, accessToken, new TypeReference<>() {});
     }
 
     public TaskDependencyDto createDependency(String accessToken, CreateDependencyRequest request) {
         return http.send("POST", "/api/v1/dependencies", request, accessToken, TaskDependencyDto.class);
+    }
+
+    public TaskDependencyDto recordDependencyOverride(
+            String accessToken, Long dependencyId, DependencyOverrideRequest request) {
+        return http.send("POST", "/api/v1/dependencies/" + dependencyId + "/override",
+                request, accessToken, TaskDependencyDto.class);
     }
 
     public void deleteDependency(String accessToken, Long dependencyId) {

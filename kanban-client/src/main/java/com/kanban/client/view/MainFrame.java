@@ -57,6 +57,7 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -218,6 +219,10 @@ public class MainFrame extends JFrame {
                 analyticsApiClient,
                 collaborationApiClient,
                 session.accessToken(),
+                err -> showStatus(err, true)
+        );
+        this.analyticsPanel.setRangeListener(
+                (from, to) -> loadAnalyticsForProject(projectList.getSelectedValue(), from, to),
                 err -> showStatus(err, true)
         );
 
@@ -803,13 +808,25 @@ public class MainFrame extends JFrame {
     }
 
     private void loadAnalyticsForProject(ProjectDto project) {
+        LocalDate from = null;
+        LocalDate to = null;
+        try {
+            from = analyticsPanel.getFromDateOrNull();
+            to = analyticsPanel.getToDateOrNull();
+        } catch (Exception ignored) {
+            // Fall back to unfiltered analytics if date inputs are incomplete
+        }
+        loadAnalyticsForProject(project, from, to);
+    }
+
+    private void loadAnalyticsForProject(ProjectDto project, LocalDate from, LocalDate to) {
         if (project == null) {
             analyticsPanel.render(null);
             return;
         }
         runAsync(
                 "Loading analytics...",
-                () -> analyticsApiClient.getProjectOverview(session.accessToken(), project.id()),
+                () -> analyticsApiClient.getProjectOverview(session.accessToken(), project.id(), from, to),
                 analyticsPanel::render
         );
     }
