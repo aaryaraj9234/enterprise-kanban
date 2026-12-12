@@ -1,0 +1,51 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: enterprise-kanban-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_change_me}
+      MYSQL_DATABASE: ${DB_NAME:-enterprise_kanban}
+      MYSQL_USER: ${DB_USER:-kanban_app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-change_me_strong_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./scripts/init-mysql.sql:/docker-entrypoint-initdb.d/init-mysql.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kanban-server:
+    build:
+      context: ./kanban-server
+      dockerfile: Dockerfile
+    container_name: enterprise-kanban-server
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8080
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-enterprise_kanban}
+      DB_USER: ${DB_USER:-kanban_app}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me_strong_password}
+      JWT_SECRET: ${JWT_SECRET:-change_me_to_a_long_random_base64_secret_key_min_32_bytes}
+      KANBAN_STORAGE_DIR: /app/storage
+      KANBAN_BACKUP_DIR: /app/backups
+    ports:
+      - "8080:8080"
+    volumes:
+      - kanban_storage:/app/storage
+      - kanban_backups:/app/backups
+
+volumes:
+  mysql_data:
+  kanban_storage:
+  kanban_backups:

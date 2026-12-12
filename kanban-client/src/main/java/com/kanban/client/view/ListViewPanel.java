@@ -1,6 +1,8 @@
 package com.kanban.client.view;
 
 import com.kanban.client.api.SearchAndExportApiClient;
+import com.kanban.client.api.TaskApiClient;
+import com.kanban.common.dto.BulkTaskActionRequest;
 import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
 import com.kanban.common.dto.ProjectDto;
@@ -31,6 +33,8 @@ import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -62,6 +66,9 @@ public class ListViewPanel extends JPanel {
     private final JButton applyFilterButton = new JButton("Apply Saved");
     private final JButton saveFilterButton = new JButton("Save Filter");
     private final JButton deleteFilterButton = new JButton("Delete Saved");
+    private final JComboBox<TaskPriority> bulkPriorityCombo = new JComboBox<>(TaskPriority.values());
+    private final JButton bulkPriorityButton = new JButton("Bulk Set Priority");
+    private final JButton bulkArchiveButton = new JButton("Bulk Archive");
     private final JButton exportCsvButton = new JButton("Export CSV");
     private final JButton exportPdfButton = new JButton("Export PDF");
     private final JLabel summaryLabel = new JLabel("Select a project to view tasks.");
@@ -75,6 +82,17 @@ public class ListViewPanel extends JPanel {
     private final JTable taskTable = new JTable(tableModel);
 
     private ProjectDto currentProject;
+    private TaskApiClient taskApiClient;
+    private Consumer<TaskDto> onTaskSelected;
+    private List<TaskDto> renderedTasks = List.of();
+
+    public void setTaskApiClient(TaskApiClient taskApiClient) {
+        this.taskApiClient = taskApiClient;
+    }
+
+    public void setOnTaskSelected(Consumer<TaskDto> onTaskSelected) {
+        this.onTaskSelected = onTaskSelected;
+    }
 
     public ListViewPanel(
             SearchAndExportApiClient searchAndExportApiClient,
@@ -95,7 +113,7 @@ public class ListViewPanel extends JPanel {
             priorityCombo.addItem(priority.name());
         }
 
-        taskTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        taskTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         taskTable.setAutoCreateRowSorter(true);
         taskTable.setRowSorter(new TableRowSorter<>(tableModel));
         taskTable.setFillsViewportHeight(true);
@@ -138,12 +156,21 @@ public class ListViewPanel extends JPanel {
         topRow.add(left, BorderLayout.WEST);
         topRow.add(right, BorderLayout.EAST);
 
-        JPanel savedRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        savedRow.add(new JLabel("Saved Filters:"));
-        savedRow.add(savedFilterCombo);
-        savedRow.add(applyFilterButton);
-        savedRow.add(saveFilterButton);
-        savedRow.add(deleteFilterButton);
+        JPanel savedRow = new JPanel(new BorderLayout(8, 0));
+        JPanel savedLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        savedLeft.add(new JLabel("Saved Filters:"));
+        savedLeft.add(savedFilterCombo);
+        savedLeft.add(applyFilterButton);
+        savedLeft.add(saveFilterButton);
+        savedLeft.add(deleteFilterButton);
+
+        JPanel bulkRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        bulkRight.add(bulkPriorityCombo);
+        bulkRight.add(bulkPriorityButton);
+        bulkRight.add(bulkArchiveButton);
+
+        savedRow.add(savedLeft, BorderLayout.WEST);
+        savedRow.add(bulkRight, BorderLayout.EAST);
 
         toolbar.add(topRow, BorderLayout.NORTH);
         toolbar.add(savedRow, BorderLayout.SOUTH);
@@ -166,8 +193,70 @@ public class ListViewPanel extends JPanel {
         applyFilterButton.addActionListener(e -> applySelectedSavedFilter());
         saveFilterButton.addActionListener(e -> saveCurrentFilter());
         deleteFilterButton.addActionListener(e -> deleteSelectedSavedFilter());
+        bulkPriorityButton.addActionListener(e -> runBulkAction(BulkTaskActionRequest.Action.SET_PRIORITY));
+        bulkArchiveButton.addActionListener(e -> runBulkAction(BulkTaskActionRequest.Action.ARCHIVE));
+        taskTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && onTaskSelected != null) {
+                    int viewRow = taskTable.getSelectedRow();
+                    if (viewRow >= 0) {
+                        int modelRow = taskTable.convertRowIndexToModel(viewRow);
+                        if (modelRow >= 0 && modelRow < renderedTasks.size()) {
+                            onTaskSelected.accept(renderedTasks.get(modelRow));
+                        }
+                    }
+                }
+            }
+        });
         exportCsvButton.addActionListener(e -> exportReport(true));
         exportPdfButton.addActionListener(e -> exportReport(false));
+    }
+
+    private void runBulkAction(BulkTaskActionRequest.Action action) {
+        if (currentProject == null || taskApiClient == null) {
+            onError.accept("Select a project first.");
+            return;
+        }
+        int[] selectedViewRows = taskTable.getSelectedRows();
+        if (selectedViewRows == null || selectedViewRows.length == 0) {
+            onError.accept("Select one or more tasks in the table first.");
+            return;
+        }
+        List<Long> ids = new ArrayList<>();
+        for (int viewRow : selectedViewRows) {
+            int modelRow = taskTable.convertRowIndexToModel(viewRow);
+            if (modelRow >= 0 && modelRow < renderedTasks.size()) {
+                ids.add(renderedTasks.get(modelRow).id());
+            }
+        }
+        TaskPriority prio = action == BulkTaskActionRequest.Action.SET_PRIORITY
+                ? (TaskPriority) bulkPriorityCombo.getSelectedItem()
+                : null;
+        BulkTaskActionRequest request = new BulkTaskActionRequest(ids, action, prio, null, null);
+        Long projectId = currentProject.id();
+        bulkPriorityButton.setEnabled(false);
+        bulkArchiveButton.setEnabled(false);
+        new SwingWorker<List<TaskDto>, Void>() {
+            @Override
+            protected List<TaskDto> doInBackground() {
+                return taskApiClient.bulkAction(accessToken, projectId, request);
+            }
+
+            @Override
+            protected void done() {
+                bulkPriorityButton.setEnabled(true);
+                bulkArchiveButton.setEnabled(true);
+                try {
+                    List<TaskDto> updated = get();
+                    onInfo.accept("Applied " + action + " to " + updated.size() + " task(s).");
+                    reload();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    onError.accept("Bulk action failed: " + cause.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void loadSavedFilters() {
@@ -318,6 +407,7 @@ public class ListViewPanel extends JPanel {
     private void populateTable(List<TaskDto> items, long totalElements) {
         tableModel.setRowCount(0);
         List<TaskDto> rows = items != null ? items : new ArrayList<>();
+        this.renderedTasks = List.copyOf(rows);
         for (TaskDto task : rows) {
             tableModel.addRow(new Object[]{
                     task.taskKey(),

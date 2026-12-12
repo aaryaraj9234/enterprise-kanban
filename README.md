@@ -34,6 +34,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 16 | Subtasks, Checklists, Multipart Attachments & Automation Rules UI | Completed |
 | 17 | Profile/Avatar Settings, Workflow Builder & Offline Sync Conflicts UI | Completed |
 | 18 | Organization Members/Teams/Invitations/Audit & Project Labels UI | Completed |
+| 19 | Multi-Select Bulk Task Actions, Live STOMP Integration & Docker Compose | Completed |
 
 ## Quick Build & Run
 ```powershell
@@ -51,4 +52,7 @@ java -jar .\kanban-client\target\kanban-client-0.1.0-SNAPSHOT.jar
 
 # Package Windows desktop bundle via Java 21 jpackage
 .\scripts\package-client.ps1 -PackageType app-image
+
+# Start MySQL 8 + Spring Boot backend via Docker Compose
+docker compose up -d --build
 ```
