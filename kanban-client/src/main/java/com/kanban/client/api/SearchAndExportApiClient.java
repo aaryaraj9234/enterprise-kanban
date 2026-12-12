@@ -1,8 +1,11 @@
 package com.kanban.client.api;
 
 import com.kanban.client.config.ClientConfig;
+import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
+import com.kanban.common.dto.SavedFilterDto;
 import com.kanban.common.enums.TaskPriority;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -10,6 +13,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 
 /**
  * HTTP client for dynamic task search and CSV/PDF project exports.
@@ -65,5 +69,17 @@ public class SearchAndExportApiClient {
 
     public byte[] exportPdf(String accessToken, Long projectId) {
         return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/pdf", accessToken);
+    }
+
+    public List<SavedFilterDto> listSavedFilters(String accessToken) {
+        return http.send("GET", "/api/v1/filters", null, accessToken, new TypeReference<>() {});
+    }
+
+    public SavedFilterDto createSavedFilter(String accessToken, CreateSavedFilterRequest request) {
+        return http.send("POST", "/api/v1/filters", request, accessToken, SavedFilterDto.class);
+    }
+
+    public void deleteSavedFilter(String accessToken, Long filterId) {
+        http.send("DELETE", "/api/v1/filters/" + filterId, null, accessToken, Void.class);
     }
 }

@@ -1,6 +1,8 @@
 package com.kanban.client.api;
 
+import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
+import com.kanban.common.dto.SavedFilterDto;
 import com.kanban.common.enums.TaskPriority;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -64,5 +66,29 @@ class SearchAndExportApiClientTest {
         byte[] actual = client.exportCsv("jwt", 4L);
 
         assertEquals(payload.length, actual.length);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createsAndListsSavedFilters() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> createResp = mock(HttpResponse.class);
+        HttpResponse<String> listResp = mock(HttpResponse.class);
+
+        SavedFilterDto filter = new SavedFilterDto(7L, 1L, 4L, "High Bug", "{\"query\":\"bug\"}", java.time.Instant.now());
+        when(createResp.statusCode()).thenReturn(201);
+        when(createResp.body()).thenReturn(objectMapper.writeValueAsString(filter));
+        when(listResp.statusCode()).thenReturn(200);
+        when(listResp.body()).thenReturn(objectMapper.writeValueAsString(List.of(filter)));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(createResp, listResp);
+
+        SearchAndExportApiClient client = new SearchAndExportApiClient(
+                "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        SavedFilterDto created = client.createSavedFilter("jwt", new CreateSavedFilterRequest(4L, "High Bug", "{\"query\":\"bug\"}"));
+        List<SavedFilterDto> filters = client.listSavedFilters("jwt");
+
+        assertEquals(7L, created.id());
+        assertEquals(1, filters.size());
     }
 }

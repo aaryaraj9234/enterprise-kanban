@@ -6,6 +6,7 @@ import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.CollaborationApiClient;
 import com.kanban.client.api.NotificationApiClient;
 import com.kanban.client.api.SearchAndExportApiClient;
+import com.kanban.client.api.StompRealtimeClient;
 import com.kanban.client.api.SyncApiClient;
 import com.kanban.client.api.TaskApiClient;
 import com.kanban.client.api.TenantApiClient;
@@ -20,6 +21,7 @@ import com.kanban.common.dto.AuthResponse;
 import com.kanban.common.dto.CreateOrganizationRequest;
 import com.kanban.common.dto.CreateProjectRequest;
 import com.kanban.common.dto.CreateWorkspaceRequest;
+import com.kanban.common.dto.DomainEventEnvelope;
 import com.kanban.common.dto.DuplicateProjectRequest;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
@@ -45,6 +47,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -53,6 +56,8 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -80,6 +85,7 @@ public class MainFrame extends JFrame {
     private final NotificationApiClient notificationApiClient;
     private final AnalyticsApiClient analyticsApiClient;
     private final CollaborationApiClient collaborationApiClient;
+    private final StompRealtimeClient stompRealtimeClient;
     private final SyncManager syncManager;
     private final CommandManager commandManager;
     private final BoardViewPanel boardViewPanel;
@@ -140,6 +146,7 @@ public class MainFrame extends JFrame {
                 new NotificationApiClient(config),
                 new AnalyticsApiClient(config),
                 new CollaborationApiClient(config),
+                new StompRealtimeClient(config),
                 new SyncManager(new LocalCacheService(config.localCachePath()), new SyncApiClient(config)),
                 new CommandManager()
         );
@@ -156,6 +163,7 @@ public class MainFrame extends JFrame {
             NotificationApiClient notificationApiClient,
             AnalyticsApiClient analyticsApiClient,
             CollaborationApiClient collaborationApiClient,
+            StompRealtimeClient stompRealtimeClient,
             SyncManager syncManager,
             CommandManager commandManager
     ) {
@@ -170,6 +178,7 @@ public class MainFrame extends JFrame {
         this.notificationApiClient = notificationApiClient;
         this.analyticsApiClient = analyticsApiClient;
         this.collaborationApiClient = collaborationApiClient;
+        this.stompRealtimeClient = stompRealtimeClient;
         this.syncManager = syncManager;
         this.commandManager = commandManager;
         this.boardViewPanel = new BoardViewPanel(
@@ -217,9 +226,16 @@ public class MainFrame extends JFrame {
         add(buildStatusBar(), BorderLayout.SOUTH);
 
         wireActions();
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                stompRealtimeClient.disconnect();
+            }
+        });
         updateUndoRedoButtons();
         loadOrganizations(null);
         refreshUnreadCount();
+        connectLiveSync();
     }
 
     private void configureRenderers() {
@@ -408,6 +424,7 @@ public class MainFrame extends JFrame {
                 calendarViewPanel.setProject(selected);
                 workloadViewPanel.setProject(selected);
                 loadAnalyticsForProject(selected);
+                stompRealtimeClient.subscribeProject(selected != null ? selected.id() : null);
             }
         });
         boardTabButton.addActionListener(e -> switchViewCard(CARD_BOARD));
@@ -614,6 +631,7 @@ public class MainFrame extends JFrame {
                     return Boolean.TRUE;
                 },
                 ignored -> {
+                    stompRealtimeClient.disconnect();
                     dispose();
                     AuthFrame authFrame = new AuthFrame(
                             config,
@@ -621,12 +639,32 @@ public class MainFrame extends JFrame {
                             nextSession -> new MainFrame(
                                     config, nextSession, authApiClient, tenantApiClient, boardApiClient, taskApiClient,
                                     searchAndExportApiClient, notificationApiClient, analyticsApiClient,
-                                    collaborationApiClient, syncManager, commandManager
+                                    collaborationApiClient, stompRealtimeClient, syncManager, commandManager
                             ).setVisible(true)
                     );
                     authFrame.setVisible(true);
                 }
         );
+    }
+
+    private void connectLiveSync() {
+        stompRealtimeClient.connect(
+                session.accessToken(),
+                event -> SwingUtilities.invokeLater(() -> handleLiveEvent(event)),
+                msg -> SwingUtilities.invokeLater(() -> showStatus(msg, false))
+        );
+    }
+
+    private void handleLiveEvent(DomainEventEnvelope event) {
+        if (event == null) {
+            return;
+        }
+        showStatus("Live sync [" + event.eventType() + "] by @" + event.actorUsername() + ": " + event.summary(), false);
+        ProjectDto selected = projectList.getSelectedValue();
+        if (selected != null && selected.id().equals(event.projectId())) {
+            reloadActiveProjectViews();
+            refreshUnreadCount();
+        }
     }
 
     private void switchViewCard(String card) {

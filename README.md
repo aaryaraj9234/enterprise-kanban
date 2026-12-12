@@ -30,9 +30,22 @@ A desktop-first, client-server project management and collaboration platform bui
 | 12 | Analytics, CSV/PDF Exports, STOMP Events, Offline Sync & Undo/Redo | Completed |
 | 13 | Deadline Scheduler, List/Timeline/Analytics/Notification Swing Views | Completed |
 | 14 | Calendar & Workload Views, TaskDetailDialog & Board Drag-and-Drop | Completed |
-| 15+ | Packaging (`jpackage`) & Deployment Hardening | Pending |
+| 15 | Saved Filters UI, STOMP Live Sync Client & `jpackage` Packaging | Completed |
 
-## Quick Build
+## Quick Build & Run
 ```powershell
-.\mvnw.cmd test
+# Run full test suite across kanban-common, kanban-server, and kanban-client
+.\mvnw.cmd -B test
+
+# Package server & runnable client JAR (+ runtime libs in kanban-client\target\lib)
+.\mvnw.cmd -B -DskipTests package
+
+# Run backend server (MySQL 8 configured via environment / application.yml)
+java -jar .\kanban-server\target\kanban-server-0.1.0-SNAPSHOT.jar
+
+# Run desktop Swing client
+java -jar .\kanban-client\target\kanban-client-0.1.0-SNAPSHOT.jar
+
+# Package Windows desktop bundle via Java 21 jpackage
+.\scripts\package-client.ps1 -PackageType app-image
 ```

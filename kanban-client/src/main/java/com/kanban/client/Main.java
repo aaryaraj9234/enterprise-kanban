@@ -6,6 +6,7 @@ import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.CollaborationApiClient;
 import com.kanban.client.api.NotificationApiClient;
 import com.kanban.client.api.SearchAndExportApiClient;
+import com.kanban.client.api.StompRealtimeClient;
 import com.kanban.client.api.SyncApiClient;
 import com.kanban.client.api.TaskApiClient;
 import com.kanban.client.api.TenantApiClient;
@@ -37,6 +38,7 @@ public final class Main {
         NotificationApiClient notificationApiClient = new NotificationApiClient(config);
         AnalyticsApiClient analyticsApiClient = new AnalyticsApiClient(config);
         CollaborationApiClient collaborationApiClient = new CollaborationApiClient(config);
+        StompRealtimeClient stompRealtimeClient = new StompRealtimeClient(config);
         LocalCacheService localCacheService = new LocalCacheService(config.localCachePath());
         SyncManager syncManager = new SyncManager(localCacheService, new SyncApiClient(config));
         CommandManager commandManager = new CommandManager();
@@ -48,7 +50,7 @@ public final class Main {
                     session -> new MainFrame(
                             config, session, authApiClient, tenantApiClient, boardApiClient, taskApiClient,
                             searchAndExportApiClient, notificationApiClient, analyticsApiClient,
-                            collaborationApiClient, syncManager, commandManager
+                            collaborationApiClient, stompRealtimeClient, syncManager, commandManager
                     ).setVisible(true)
             );
             authFrame.setVisible(true);

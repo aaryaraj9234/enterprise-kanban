@@ -1,16 +1,24 @@
 package com.kanban.client.view;
 
 import com.kanban.client.api.SearchAndExportApiClient;
+import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
 import com.kanban.common.dto.ProjectDto;
+import com.kanban.common.dto.SavedFilterDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.TaskPriority;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.swing.BorderFactory;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -21,11 +29,14 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.FlowLayout;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -42,10 +53,15 @@ public class ListViewPanel extends JPanel {
     private final Consumer<String> onInfo;
     private final Consumer<String> onError;
 
-    private final JTextField searchField = new JTextField(18);
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
+    private final JTextField searchField = new JTextField(16);
     private final JComboBox<String> priorityCombo = new JComboBox<>();
     private final JButton searchButton = new JButton("Filter");
     private final JButton clearButton = new JButton("Clear");
+    private final JComboBox<SavedFilterDto> savedFilterCombo = new JComboBox<>();
+    private final JButton applyFilterButton = new JButton("Apply Saved");
+    private final JButton saveFilterButton = new JButton("Save Filter");
+    private final JButton deleteFilterButton = new JButton("Delete Saved");
     private final JButton exportCsvButton = new JButton("Export CSV");
     private final JButton exportPdfButton = new JButton("Export PDF");
     private final JLabel summaryLabel = new JLabel("Select a project to view tasks.");
@@ -84,15 +100,29 @@ public class ListViewPanel extends JPanel {
         taskTable.setRowSorter(new TableRowSorter<>(tableModel));
         taskTable.setFillsViewportHeight(true);
 
+        savedFilterCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof SavedFilterDto f) {
+                    setText(f.name());
+                }
+                return this;
+            }
+        });
+
         add(buildToolbar(), BorderLayout.NORTH);
         add(new JScrollPane(taskTable), BorderLayout.CENTER);
         add(summaryLabel, BorderLayout.SOUTH);
 
         wireActions();
+        loadSavedFilters();
     }
 
     private JPanel buildToolbar() {
         JPanel toolbar = new JPanel(new BorderLayout(8, 4));
+        JPanel topRow = new JPanel(new BorderLayout(8, 4));
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         left.add(new JLabel("Search:"));
         left.add(searchField);
@@ -105,8 +135,18 @@ public class ListViewPanel extends JPanel {
         right.add(exportCsvButton);
         right.add(exportPdfButton);
 
-        toolbar.add(left, BorderLayout.WEST);
-        toolbar.add(right, BorderLayout.EAST);
+        topRow.add(left, BorderLayout.WEST);
+        topRow.add(right, BorderLayout.EAST);
+
+        JPanel savedRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        savedRow.add(new JLabel("Saved Filters:"));
+        savedRow.add(savedFilterCombo);
+        savedRow.add(applyFilterButton);
+        savedRow.add(saveFilterButton);
+        savedRow.add(deleteFilterButton);
+
+        toolbar.add(topRow, BorderLayout.NORTH);
+        toolbar.add(savedRow, BorderLayout.SOUTH);
         return toolbar;
     }
 
@@ -123,12 +163,121 @@ public class ListViewPanel extends JPanel {
             priorityCombo.setSelectedIndex(0);
             reload();
         });
+        applyFilterButton.addActionListener(e -> applySelectedSavedFilter());
+        saveFilterButton.addActionListener(e -> saveCurrentFilter());
+        deleteFilterButton.addActionListener(e -> deleteSelectedSavedFilter());
         exportCsvButton.addActionListener(e -> exportReport(true));
         exportPdfButton.addActionListener(e -> exportReport(false));
     }
 
+    private void loadSavedFilters() {
+        new SwingWorker<List<SavedFilterDto>, Void>() {
+            @Override
+            protected List<SavedFilterDto> doInBackground() {
+                return searchAndExportApiClient.listSavedFilters(accessToken);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    savedFilterCombo.removeAllItems();
+                    for (SavedFilterDto filter : get()) {
+                        if (currentProject == null || filter.projectId() == null
+                                || filter.projectId().equals(currentProject.id())) {
+                            savedFilterCombo.addItem(filter);
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Filter dropdown stays empty if offline or unpopulated
+                }
+            }
+        }.execute();
+    }
+
+    private void applySelectedSavedFilter() {
+        SavedFilterDto selected = (SavedFilterDto) savedFilterCombo.getSelectedItem();
+        if (selected == null) {
+            onError.accept("Select a saved filter first.");
+            return;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(selected.filterCriteriaJson());
+            String query = root.has("query") && root.get("query").isString() ? root.get("query").asString() : "";
+            String prio = root.has("priority") && root.get("priority").isString() ? root.get("priority").asString() : "ALL";
+            searchField.setText(query);
+            priorityCombo.setSelectedItem(prio);
+            reload();
+        } catch (Exception ex) {
+            onError.accept("Invalid saved filter JSON: " + ex.getMessage());
+        }
+    }
+
+    private void saveCurrentFilter() {
+        String name = JOptionPane.showInputDialog(this, "Filter Name:", "Save Filter", JOptionPane.PLAIN_MESSAGE);
+        if (name == null || name.isBlank()) {
+            return;
+        }
+        Map<String, String> criteria = new LinkedHashMap<>();
+        criteria.put("query", searchField.getText() != null ? searchField.getText().trim() : "");
+        criteria.put("priority", String.valueOf(priorityCombo.getSelectedItem()));
+        String json = objectMapper.writeValueAsString(criteria);
+        Long projectId = currentProject != null ? currentProject.id() : null;
+
+        saveFilterButton.setEnabled(false);
+        new SwingWorker<SavedFilterDto, Void>() {
+            @Override
+            protected SavedFilterDto doInBackground() {
+                return searchAndExportApiClient.createSavedFilter(
+                        accessToken, new CreateSavedFilterRequest(projectId, name.trim(), json));
+            }
+
+            @Override
+            protected void done() {
+                saveFilterButton.setEnabled(true);
+                try {
+                    SavedFilterDto created = get();
+                    onInfo.accept("Saved filter '" + created.name() + "'.");
+                    loadSavedFilters();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    onError.accept("Failed to save filter: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void deleteSelectedSavedFilter() {
+        SavedFilterDto selected = (SavedFilterDto) savedFilterCombo.getSelectedItem();
+        if (selected == null) {
+            onError.accept("Select a saved filter to delete.");
+            return;
+        }
+        deleteFilterButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                searchAndExportApiClient.deleteSavedFilter(accessToken, selected.id());
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                deleteFilterButton.setEnabled(true);
+                try {
+                    get();
+                    onInfo.accept("Deleted saved filter '" + selected.name() + "'.");
+                    loadSavedFilters();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    onError.accept("Failed to delete filter: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+
     public void setProject(ProjectDto project) {
         this.currentProject = project;
+        loadSavedFilters();
         reload();
     }
 
