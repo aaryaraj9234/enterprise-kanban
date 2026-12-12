@@ -37,6 +37,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 19 | Multi-Select Bulk Task Actions, Live STOMP Integration & Docker Compose | Completed |
 | 20 | Dependency Manager Overrides, Comment Reply/Edit/Delete & Analytics Date Filter | Completed |
 | 21 | Auto Offline Mutation Queueing, Task Label Assignment & GitHub Actions CI | Completed |
+| 22 | Project Settings/Members, Rich Task Form, Column Reorder & Health Badge | Completed |
 
 ## Quick Build & Run
 ```powershell

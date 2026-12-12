@@ -11,12 +11,14 @@ import com.kanban.common.dto.CreateProjectRequest;
 import com.kanban.common.dto.CreateTeamRequest;
 import com.kanban.common.dto.CreateWorkspaceRequest;
 import com.kanban.common.dto.DuplicateProjectRequest;
+import com.kanban.common.dto.HealthStatusDto;
 import com.kanban.common.dto.InvitationDto;
 import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.MemberDto;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.TeamDto;
+import com.kanban.common.dto.UpdateProjectRequest;
 import com.kanban.common.dto.WorkspaceDto;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -154,5 +156,31 @@ public class TenantApiClient {
 
     public void deleteProjectLabel(String accessToken, Long projectId, Long labelId) {
         http.send("DELETE", "/api/v1/projects/" + projectId + "/labels/" + labelId, null, accessToken, Void.class);
+    }
+
+    public ProjectDto updateProject(String accessToken, Long projectId, UpdateProjectRequest request) {
+        return http.send("PUT", "/api/v1/projects/" + projectId, request, accessToken, ProjectDto.class);
+    }
+
+    public List<MemberDto> listProjectMembers(String accessToken, Long projectId) {
+        return http.send("GET", "/api/v1/projects/" + projectId + "/members", null, accessToken,
+                new TypeReference<>() {});
+    }
+
+    public MemberDto assignProjectMemberRole(String accessToken, Long projectId, AssignMemberRoleRequest request) {
+        return http.send("PUT", "/api/v1/projects/" + projectId + "/members", request, accessToken, MemberDto.class);
+    }
+
+    public void removeProjectMember(String accessToken, Long projectId, Long userId) {
+        http.send("DELETE", "/api/v1/projects/" + projectId + "/members/" + userId, null, accessToken, Void.class);
+    }
+
+    public List<ActivityLogDto> listProjectActivity(String accessToken, Long projectId, int page, int size) {
+        return http.send("GET", "/api/v1/projects/" + projectId + "/activity?page=" + page + "&size=" + size,
+                null, accessToken, new TypeReference<>() {});
+    }
+
+    public HealthStatusDto checkHealth() {
+        return http.send("GET", "/api/v1/health", null, null, HealthStatusDto.class);
     }
 }

@@ -23,6 +23,7 @@ import com.kanban.common.dto.CreateProjectRequest;
 import com.kanban.common.dto.CreateWorkspaceRequest;
 import com.kanban.common.dto.DomainEventEnvelope;
 import com.kanban.common.dto.DuplicateProjectRequest;
+import com.kanban.common.dto.HealthStatusDto;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.RefreshTokenRequest;
@@ -110,6 +111,7 @@ public class MainFrame extends JFrame {
     private final JList<ProjectDto> projectList = new JList<>(projectListModel);
     private final JCheckBox includeArchivedCheck = new JCheckBox("Show Archived");
     private final JLabel statusLabel = new JLabel(" ");
+    private final JLabel connectionBadgeLabel = new JLabel("CHECKING...");
 
     private final JButton newOrgButton = new JButton("+ Org");
     private final JButton orgAdminButton = new JButton("Org Admin");
@@ -117,6 +119,7 @@ public class MainFrame extends JFrame {
     private final JButton newProjectButton = new JButton("+ New Project");
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
+    private final JButton projectSettingsButton = new JButton("Settings");
     private final JButton labelsButton = new JButton("Labels");
     private final JButton workflowsButton = new JButton("Workflows");
     private final JButton automationsButton = new JButton("Automations");
@@ -248,6 +251,7 @@ public class MainFrame extends JFrame {
         updateUndoRedoButtons();
         loadOrganizations(null);
         refreshUnreadCount();
+        refreshHealthStatus();
         connectLiveSync();
     }
 
@@ -371,6 +375,7 @@ public class MainFrame extends JFrame {
         toolbar.add(newProjectButton);
         toolbar.add(duplicateProjectButton);
         toolbar.add(toggleArchiveButton);
+        toolbar.add(projectSettingsButton);
         toolbar.add(labelsButton);
         toolbar.add(workflowsButton);
         toolbar.add(automationsButton);
@@ -410,9 +415,11 @@ public class MainFrame extends JFrame {
     }
 
     private JPanel buildStatusBar() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JPanel bar = new JPanel(new BorderLayout(8, 0));
         bar.setBorder(BorderFactory.createEmptyBorder(0, 16, 10, 16));
-        bar.add(statusLabel);
+        connectionBadgeLabel.setFont(connectionBadgeLabel.getFont().deriveFont(Font.BOLD, 11f));
+        bar.add(statusLabel, BorderLayout.CENTER);
+        bar.add(connectionBadgeLabel, BorderLayout.EAST);
         return bar;
     }
 
@@ -454,6 +461,7 @@ public class MainFrame extends JFrame {
         notificationsButton.addActionListener(e -> openNotificationsDialog());
         profileButton.addActionListener(e -> openProfileDialog());
         orgAdminButton.addActionListener(e -> openOrgAdminDialog());
+        projectSettingsButton.addActionListener(e -> openProjectSettingsDialog());
         labelsButton.addActionListener(e -> openLabelsDialog());
         workflowsButton.addActionListener(e -> openWorkflowBuilderDialog());
         automationsButton.addActionListener(e -> openAutomationDialog());
@@ -463,6 +471,7 @@ public class MainFrame extends JFrame {
         refreshButton.addActionListener(e -> {
             OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
             loadOrganizations(selected != null ? selected.id() : null);
+            refreshHealthStatus();
         });
         newOrgButton.addActionListener(e -> promptCreateOrganization());
         newWorkspaceButton.addActionListener(e -> promptCreateWorkspace());
@@ -809,6 +818,46 @@ public class MainFrame extends JFrame {
                 err -> showStatus(err, true)
         );
         dialog.setVisible(true);
+    }
+
+    private void openProjectSettingsDialog() {
+        ProjectDto selected = projectList.getSelectedValue();
+        WorkspaceDto ws = (WorkspaceDto) workspaceCombo.getSelectedItem();
+        if (selected == null) {
+            showStatus("Select a project first.", true);
+            return;
+        }
+        ProjectSettingsDialog dialog = new ProjectSettingsDialog(
+                this,
+                tenantApiClient,
+                session.accessToken(),
+                selected,
+                () -> loadProjects(ws != null ? ws.id() : null),
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+    }
+
+    private void refreshHealthStatus() {
+        new SwingWorker<HealthStatusDto, Void>() {
+            @Override
+            protected HealthStatusDto doInBackground() {
+                return tenantApiClient.checkHealth();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    HealthStatusDto health = get();
+                    connectionBadgeLabel.setText("ONLINE (" + health.status() + ")");
+                    connectionBadgeLabel.setForeground(new Color(22, 163, 74));
+                } catch (Exception ignored) {
+                    connectionBadgeLabel.setText("OFFLINE (SQLite Cache)");
+                    connectionBadgeLabel.setForeground(new Color(220, 38, 38));
+                }
+            }
+        }.execute();
     }
 
     private void loadAnalyticsForProject(ProjectDto project) {

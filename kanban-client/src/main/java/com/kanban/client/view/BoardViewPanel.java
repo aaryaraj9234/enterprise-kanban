@@ -14,6 +14,7 @@ import com.kanban.common.dto.CreateTaskRequest;
 import com.kanban.common.dto.DuplicateBoardRequest;
 import com.kanban.common.dto.MoveTaskRequest;
 import com.kanban.common.dto.ProjectDto;
+import com.kanban.common.dto.ReorderBoardColumnsRequest;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
 import com.kanban.common.enums.TaskPriority;
@@ -32,6 +33,8 @@ import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import javax.swing.TransferHandler;
 import java.awt.BorderLayout;
@@ -40,11 +43,15 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridLayout;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -293,8 +300,16 @@ public class BoardViewPanel extends JPanel {
         addTaskButton.addActionListener(e -> promptCreateTask(board, col));
         JButton wipButton = new JButton("WIP");
         wipButton.addActionListener(e -> promptUpdateColumnWip(board, col));
+        JButton moveLeftBtn = new JButton("<");
+        moveLeftBtn.setToolTipText("Move column left");
+        moveLeftBtn.addActionListener(e -> reorderColumn(board, col, -1));
+        JButton moveRightBtn = new JButton(">");
+        moveRightBtn.setToolTipText("Move column right");
+        moveRightBtn.addActionListener(e -> reorderColumn(board, col, 1));
         footer.add(addTaskButton);
         footer.add(wipButton);
+        footer.add(moveLeftBtn);
+        footer.add(moveRightBtn);
 
         card.add(header, BorderLayout.NORTH);
         card.add(new JScrollPane(taskListPanel), BorderLayout.CENTER);
@@ -363,16 +378,97 @@ public class BoardViewPanel extends JPanel {
         return item;
     }
 
-    private void promptCreateTask(BoardDto board, BoardColumnDto col) {
-        String title = JOptionPane.showInputDialog(this, "Task Title (" + col.name() + "):", "New Task",
-                JOptionPane.PLAIN_MESSAGE);
-        if (title == null || title.isBlank()) {
+    private void reorderColumn(BoardDto board, BoardColumnDto col, int delta) {
+        List<BoardColumnDto> cols = board.columns();
+        int idx = -1;
+        for (int i = 0; i < cols.size(); i++) {
+            if (cols.get(i).id().equals(col.id())) {
+                idx = i;
+                break;
+            }
+        }
+        int targetIdx = idx + delta;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= cols.size()) {
             return;
         }
+        List<Long> orderedIds = new ArrayList<>();
+        for (BoardColumnDto c : cols) {
+            orderedIds.add(c.id());
+        }
+        Long moving = orderedIds.remove(idx);
+        orderedIds.add(targetIdx, moving);
         runAsync(
-                () -> taskApiClient.createTask(accessToken, board.id(), new CreateTaskRequest(
-                        col.id(), null, title.trim(), null, TaskType.STANDARD, TaskPriority.MEDIUM,
-                        null, null, null, null, null, null, null, null)),
+                () -> boardApiClient.reorderColumns(accessToken, board.id(),
+                        new ReorderBoardColumnsRequest(orderedIds)),
+                reordered -> loadBoards(currentProject.id(), board.id())
+        );
+    }
+
+    private void promptCreateTask(BoardDto board, BoardColumnDto col) {
+        JTextField titleField = new JTextField(22);
+        JTextArea descArea = new JTextArea(3, 22);
+        JComboBox<TaskType> typeCombo = new JComboBox<>(TaskType.values());
+        JComboBox<TaskPriority> prioCombo = new JComboBox<>(TaskPriority.values());
+        prioCombo.setSelectedItem(TaskPriority.MEDIUM);
+        JTextField startField = new JTextField(12);
+        JTextField dueField = new JTextField(12);
+        JTextField estField = new JTextField(8);
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
+        form.add(new JLabel("Title:*"));
+        form.add(titleField);
+        form.add(new JLabel("Type:"));
+        form.add(typeCombo);
+        form.add(new JLabel("Priority:"));
+        form.add(prioCombo);
+        form.add(new JLabel("Start Date (YYYY-MM-DD):"));
+        form.add(startField);
+        form.add(new JLabel("Due Date (YYYY-MM-DD):"));
+        form.add(dueField);
+        form.add(new JLabel("Estimated Hours:"));
+        form.add(estField);
+        form.add(new JLabel("Description:"));
+        form.add(new JScrollPane(descArea));
+
+        int choice = JOptionPane.showConfirmDialog(
+                this, form, "Create Task in " + col.name(), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String title = titleField.getText() == null ? "" : titleField.getText().trim();
+        if (title.isEmpty()) {
+            errorUpdater.accept("Task title is required.");
+            return;
+        }
+        LocalDate start;
+        LocalDate due;
+        BigDecimal est;
+        try {
+            start = startField.getText().isBlank() ? null : LocalDate.parse(startField.getText().trim());
+            due = dueField.getText().isBlank() ? null : LocalDate.parse(dueField.getText().trim());
+            est = estField.getText().isBlank() ? null : new BigDecimal(estField.getText().trim());
+        } catch (Exception ex) {
+            errorUpdater.accept("Invalid date (use YYYY-MM-DD) or estimated hours.");
+            return;
+        }
+        CreateTaskRequest req = new CreateTaskRequest(
+                col.id(),
+                null,
+                title,
+                descArea.getText().isBlank() ? null : descArea.getText().trim(),
+                (TaskType) typeCombo.getSelectedItem(),
+                (TaskPriority) prioCombo.getSelectedItem(),
+                start,
+                due,
+                est,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+        runAsync(
+                () -> taskApiClient.createTask(accessToken, board.id(), req),
                 created -> loadBoards(currentProject.id(), board.id())
         );
     }

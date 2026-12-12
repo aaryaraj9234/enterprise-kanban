@@ -3,10 +3,12 @@ package com.kanban.client.api;
 import com.kanban.common.dto.CreateInvitationRequest;
 import com.kanban.common.dto.CreateLabelRequest;
 import com.kanban.common.dto.CreateProjectRequest;
+import com.kanban.common.dto.HealthStatusDto;
 import com.kanban.common.dto.InvitationDto;
 import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
+import com.kanban.common.dto.UpdateProjectRequest;
 import com.kanban.common.enums.Role;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -110,5 +112,35 @@ class TenantApiClientTest {
 
         assertEquals("dev-tok", createdInv.devInvitationToken());
         assertEquals("Security", createdLabel.name());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void updatesProjectAndChecksHealth() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> updateResp = mock(HttpResponse.class);
+        HttpResponse<String> healthResp = mock(HttpResponse.class);
+
+        ProjectDto updated = new ProjectDto(
+                5L, 2L, "KAN", "Kanban Core V2", "Desc", "Release Q4", 1L, "alice",
+                null, null, BigDecimal.valueOf(45), false, false, 1L, Instant.now(), Instant.now()
+        );
+        HealthStatusDto health = new HealthStatusDto("enterprise-kanban-server", "UP", "0.1.0", Instant.now());
+
+        when(updateResp.statusCode()).thenReturn(200);
+        when(updateResp.body()).thenReturn(objectMapper.writeValueAsString(updated));
+        when(healthResp.statusCode()).thenReturn(200);
+        when(healthResp.body()).thenReturn(objectMapper.writeValueAsString(health));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(updateResp, healthResp);
+
+        TenantApiClient client = new TenantApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        ProjectDto actualProj = client.updateProject("token-123", 5L,
+                new UpdateProjectRequest("Kanban Core V2", "Desc", "Release Q4", 1L, null, null,
+                        BigDecimal.valueOf(45), false, 0L));
+        HealthStatusDto actualHealth = client.checkHealth();
+
+        assertEquals("Kanban Core V2", actualProj.name());
+        assertEquals("UP", actualHealth.status());
     }
 }
