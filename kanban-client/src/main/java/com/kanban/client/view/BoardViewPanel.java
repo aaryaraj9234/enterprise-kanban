@@ -4,6 +4,7 @@ import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.TaskApiClient;
 import com.kanban.client.cache.LocalCacheService;
+import com.kanban.client.cache.SyncManager;
 import com.kanban.client.command.CommandManager;
 import com.kanban.client.command.UndoableCommand;
 import com.kanban.common.dto.BoardColumnDto;
@@ -76,10 +77,15 @@ public class BoardViewPanel extends JPanel {
     private Runnable onCommandHistoryChanged;
     private Consumer<TaskDto> onTaskSelected;
     private LocalCacheService cacheService;
+    private SyncManager syncManager;
     private final Map<Long, TaskDto> renderedTasksById = new HashMap<>();
 
     public void setCacheService(LocalCacheService cacheService) {
         this.cacheService = cacheService;
+    }
+
+    public void setSyncManager(SyncManager syncManager) {
+        this.syncManager = syncManager;
     }
 
     public void setOnTaskSelected(Consumer<TaskDto> onTaskSelected) {
@@ -423,25 +429,55 @@ public class BoardViewPanel extends JPanel {
                     return "Move " + task.taskKey() + " to " + targetColName;
                 }
             };
-            runAsync(
-                    () -> {
-                        commandManager.execute(moveCmd);
-                        return latestTask.get();
-                    },
-                    moved -> {
-                        if (onCommandHistoryChanged != null) {
-                            onCommandHistoryChanged.run();
-                        }
-                        loadBoards(currentProject.id(), board.id());
-                    }
-            );
-        } else {
-            runAsync(
-                    () -> taskApiClient.moveTask(accessToken, task.id(),
-                            new MoveTaskRequest(targetColumnId, null, task.version())),
-                    moved -> loadBoards(currentProject.id(), board.id())
-            );
-        }
+                    runAsync(
+                            () -> {
+                                try {
+                                    commandManager.execute(moveCmd);
+                                    return true;
+                                } catch (AuthApiClient.ApiException ex) {
+                                    if (ex.statusCode() == 0 && syncManager != null) {
+                                        syncManager.enqueueMoveTask(task.id(),
+                                                new MoveTaskRequest(targetColumnId, null, task.version()));
+                                        return false;
+                                    }
+                                    throw ex;
+                                }
+                            },
+                            syncedOnline -> {
+                                if (Boolean.TRUE.equals(syncedOnline)) {
+                                    if (onCommandHistoryChanged != null) {
+                                        onCommandHistoryChanged.run();
+                                    }
+                                    loadBoards(currentProject.id(), board.id());
+                                } else {
+                                    statusUpdater.accept("Offline: queued move of " + task.taskKey() + " to " + targetColName);
+                                }
+                            }
+                    );
+                } else {
+                    runAsync(
+                            () -> {
+                                MoveTaskRequest req = new MoveTaskRequest(targetColumnId, null, task.version());
+                                try {
+                                    taskApiClient.moveTask(accessToken, task.id(), req);
+                                    return true;
+                                } catch (AuthApiClient.ApiException ex) {
+                                    if (ex.statusCode() == 0 && syncManager != null) {
+                                        syncManager.enqueueMoveTask(task.id(), req);
+                                        return false;
+                                    }
+                                    throw ex;
+                                }
+                            },
+                            syncedOnline -> {
+                                if (Boolean.TRUE.equals(syncedOnline)) {
+                                    loadBoards(currentProject.id(), board.id());
+                                } else {
+                                    statusUpdater.accept("Offline: queued move of " + task.taskKey() + " to " + targetColName);
+                                }
+                            }
+                    );
+                }
     }
 
     private static final class TaskCardTransferHandler extends TransferHandler {

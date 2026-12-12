@@ -1,7 +1,10 @@
 package com.kanban.client.view;
 
+import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.CollaborationApiClient;
 import com.kanban.client.api.TaskApiClient;
+import com.kanban.client.api.TenantApiClient;
+import com.kanban.client.cache.SyncManager;
 import com.kanban.common.dto.AttachmentDto;
 import com.kanban.common.dto.ChecklistDto;
 import com.kanban.common.dto.ChecklistItemDto;
@@ -12,6 +15,7 @@ import com.kanban.common.dto.CreateCommentRequest;
 import com.kanban.common.dto.CreateDependencyRequest;
 import com.kanban.common.dto.CreateSubtaskRequest;
 import com.kanban.common.dto.DependencyOverrideRequest;
+import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.ManualTimeEntryRequest;
 import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
@@ -39,6 +43,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -63,20 +68,25 @@ public class TaskDetailDialog extends JDialog {
 
     private final TaskApiClient taskApiClient;
     private final CollaborationApiClient collaborationApiClient;
+    private final TenantApiClient tenantApiClient;
+    private final SyncManager syncManager;
     private final String accessToken;
     private final Runnable onTaskChanged;
+    private final Consumer<String> onInfo;
     private final Consumer<String> onError;
 
     private TaskDto task;
 
     private final JLabel headerLabel = new JLabel();
     private final JTextField titleField = new JTextField(28);
-    private final JTextArea descriptionArea = new JTextArea(5, 28);
+    private final JTextArea descriptionArea = new JTextArea(4, 28);
     private final JComboBox<TaskPriority> priorityCombo = new JComboBox<>(TaskPriority.values());
     private final JComboBox<TaskType> typeCombo = new JComboBox<>(TaskType.values());
     private final JTextField startDateField = new JTextField(12);
     private final JTextField dueDateField = new JTextField(12);
     private final JTextField estHoursField = new JTextField(8);
+    private final DefaultListModel<LabelDto> projectLabelsModel = new DefaultListModel<>();
+    private final JList<LabelDto> projectLabelsList = new JList<>(projectLabelsModel);
     private final JButton saveDetailsButton = new JButton("Save Changes");
 
     private final DefaultListModel<CommentDto> commentListModel = new DefaultListModel<>();
@@ -133,15 +143,34 @@ public class TaskDetailDialog extends JDialog {
             Runnable onTaskChanged,
             Consumer<String> onError
     ) {
+        this(owner, taskApiClient, collaborationApiClient, null, null,
+                accessToken, task, onTaskChanged, onError, onError);
+    }
+
+    public TaskDetailDialog(
+            Frame owner,
+            TaskApiClient taskApiClient,
+            CollaborationApiClient collaborationApiClient,
+            TenantApiClient tenantApiClient,
+            SyncManager syncManager,
+            String accessToken,
+            TaskDto task,
+            Runnable onTaskChanged,
+            Consumer<String> onInfo,
+            Consumer<String> onError
+    ) {
         super(owner, task.taskKey() + " — Task Workspace", true);
         this.taskApiClient = taskApiClient;
         this.collaborationApiClient = collaborationApiClient;
+        this.tenantApiClient = tenantApiClient;
+        this.syncManager = syncManager;
         this.accessToken = accessToken;
         this.task = task;
         this.onTaskChanged = onTaskChanged;
+        this.onInfo = onInfo != null ? onInfo : onError;
         this.onError = onError;
 
-        setSize(720, 520);
+        setSize(760, 560);
         setLocationRelativeTo(owner);
 
         JPanel root = new JPanel(new BorderLayout(10, 10));
@@ -176,6 +205,7 @@ public class TaskDetailDialog extends JDialog {
         setContentPane(root);
 
         populateDetailFields();
+        loadProjectLabels();
         loadSubtasks();
         loadChecklists();
         loadComments();
@@ -216,6 +246,21 @@ public class TaskDetailDialog extends JDialog {
         addField(panel, gbc, row++, "Start Date (YYYY-MM-DD):", startDateField);
         addField(panel, gbc, row++, "Due Date (YYYY-MM-DD):", dueDateField);
         addField(panel, gbc, row++, "Estimated Hours:", estHoursField);
+
+        projectLabelsList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        projectLabelsList.setVisibleRowCount(3);
+        projectLabelsList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof LabelDto label) {
+                    setText(label.name() + " (" + label.colorHex() + ")");
+                }
+                return this;
+            }
+        });
+        addField(panel, gbc, row++, "Labels (Ctrl+Click):", new JScrollPane(projectLabelsList));
 
         gbc.gridx = 0;
         gbc.gridy = row;
@@ -376,6 +421,13 @@ public class TaskDetailDialog extends JDialog {
             return;
         }
 
+        List<Long> selectedLabelIds = projectLabelsList.getSelectedValuesList().stream()
+                .map(LabelDto::id)
+                .toList();
+        if (projectLabelsModel.isEmpty() && task.labels() != null) {
+            selectedLabelIds = task.labels().stream().map(LabelDto::id).toList();
+        }
+
         UpdateTaskRequest req = new UpdateTaskRequest(
                 title,
                 descriptionArea.getText(),
@@ -388,21 +440,37 @@ public class TaskDetailDialog extends JDialog {
                 task.customFieldsJson(),
                 task.assigneeIds(),
                 task.watcherIds(),
-                null,
+                selectedLabelIds,
                 task.version()
         );
         saveDetailsButton.setEnabled(false);
         new SwingWorker<TaskDto, Void>() {
+            private boolean queuedOffline;
+
             @Override
             protected TaskDto doInBackground() {
-                return taskApiClient.updateTask(accessToken, task.id(), req);
+                try {
+                    return taskApiClient.updateTask(accessToken, task.id(), req);
+                } catch (AuthApiClient.ApiException ex) {
+                    if (ex.statusCode() == 0 && syncManager != null) {
+                        syncManager.enqueueUpdateTask(task.id(), req);
+                        queuedOffline = true;
+                        return null;
+                    }
+                    throw ex;
+                }
             }
 
             @Override
             protected void done() {
                 saveDetailsButton.setEnabled(true);
                 try {
-                    task = get();
+                    TaskDto updated = get();
+                    if (queuedOffline) {
+                        onInfo.accept("Server offline — queued task edit for sync.");
+                        return;
+                    }
+                    task = updated;
                     refreshHeader();
                     populateDetailFields();
                     if (onTaskChanged != null) {
@@ -410,6 +478,50 @@ public class TaskDetailDialog extends JDialog {
                     }
                 } catch (Exception ex) {
                     handleWorkerError("Failed to update task", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void loadProjectLabels() {
+        if (tenantApiClient == null) {
+            if (task.labels() != null) {
+                for (LabelDto l : task.labels()) {
+                    projectLabelsModel.addElement(l);
+                }
+            }
+            return;
+        }
+        new SwingWorker<List<LabelDto>, Void>() {
+            @Override
+            protected List<LabelDto> doInBackground() {
+                return tenantApiClient.listProjectLabels(accessToken, task.projectId());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    List<LabelDto> all = get();
+                    projectLabelsModel.clear();
+                    for (LabelDto l : all) {
+                        projectLabelsModel.addElement(l);
+                    }
+                    if (task.labels() != null && !task.labels().isEmpty()) {
+                        java.util.Set<Long> attached = task.labels().stream()
+                                .map(LabelDto::id)
+                                .collect(java.util.stream.Collectors.toSet());
+                        java.util.List<Integer> indices = new java.util.ArrayList<>();
+                        for (int i = 0; i < all.size(); i++) {
+                            if (attached.contains(all.get(i).id())) {
+                                indices.add(i);
+                            }
+                        }
+                        if (!indices.isEmpty()) {
+                            projectLabelsList.setSelectedIndices(indices.stream().mapToInt(Integer::intValue).toArray());
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Keep existing task labels if project labels cannot be loaded
                 }
             }
         }.execute();
@@ -443,11 +555,22 @@ public class TaskDetailDialog extends JDialog {
             return;
         }
         postCommentButton.setEnabled(false);
+        CreateCommentRequest req = new CreateCommentRequest(parentCommentId, body);
         new SwingWorker<CommentDto, Void>() {
+            private boolean queuedOffline;
+
             @Override
             protected CommentDto doInBackground() {
-                return collaborationApiClient.addComment(
-                        accessToken, task.id(), new CreateCommentRequest(parentCommentId, body));
+                try {
+                    return collaborationApiClient.addComment(accessToken, task.id(), req);
+                } catch (AuthApiClient.ApiException ex) {
+                    if (ex.statusCode() == 0 && syncManager != null) {
+                        syncManager.enqueueAddComment(task.id(), req);
+                        queuedOffline = true;
+                        return null;
+                    }
+                    throw ex;
+                }
             }
 
             @Override
@@ -456,7 +579,11 @@ public class TaskDetailDialog extends JDialog {
                 try {
                     get();
                     newCommentArea.setText("");
-                    loadComments();
+                    if (queuedOffline) {
+                        onInfo.accept("Server offline — queued comment for sync.");
+                    } else {
+                        loadComments();
+                    }
                 } catch (Exception ex) {
                     handleWorkerError("Failed to post comment", ex);
                 }
@@ -700,12 +827,23 @@ public class TaskDetailDialog extends JDialog {
             return;
         }
         String note = manualNoteField.getText();
+        ManualTimeEntryRequest req = new ManualTimeEntryRequest(Instant.now(), minutes, note);
         logManualButton.setEnabled(false);
         new SwingWorker<TimeEntryDto, Void>() {
+            private boolean queuedOffline;
+
             @Override
             protected TimeEntryDto doInBackground() {
-                return collaborationApiClient.logManualTime(
-                        accessToken, task.id(), new ManualTimeEntryRequest(Instant.now(), minutes, note));
+                try {
+                    return collaborationApiClient.logManualTime(accessToken, task.id(), req);
+                } catch (AuthApiClient.ApiException ex) {
+                    if (ex.statusCode() == 0 && syncManager != null) {
+                        syncManager.enqueueLogTime(task.id(), req);
+                        queuedOffline = true;
+                        return null;
+                    }
+                    throw ex;
+                }
             }
 
             @Override
@@ -714,9 +852,13 @@ public class TaskDetailDialog extends JDialog {
                 try {
                     get();
                     manualNoteField.setText("");
-                    loadTimeEntries();
-                    if (onTaskChanged != null) {
-                        onTaskChanged.run();
+                    if (queuedOffline) {
+                        onInfo.accept("Server offline — queued time entry for sync.");
+                    } else {
+                        loadTimeEntries();
+                        if (onTaskChanged != null) {
+                            onTaskChanged.run();
+                        }
                     }
                 } catch (Exception ex) {
                     handleWorkerError("Failed to log manual time", ex);

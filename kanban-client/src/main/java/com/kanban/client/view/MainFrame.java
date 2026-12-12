@@ -196,6 +196,7 @@ public class MainFrame extends JFrame {
         this.boardViewPanel.setCommandManager(commandManager, this::updateUndoRedoButtons);
         this.boardViewPanel.setOnTaskSelected(this::openTaskDetailDialog);
         this.boardViewPanel.setCacheService(syncManager.cacheService());
+        this.boardViewPanel.setSyncManager(syncManager);
         this.listViewPanel = new ListViewPanel(
                 searchAndExportApiClient,
                 session.accessToken(),
@@ -719,9 +720,12 @@ public class MainFrame extends JFrame {
                 this,
                 taskApiClient,
                 collaborationApiClient,
+                tenantApiClient,
+                syncManager,
                 session.accessToken(),
                 task,
                 this::reloadActiveProjectViews,
+                msg -> showStatus(msg, false),
                 err -> showStatus(err, true)
         );
         dialog.setVisible(true);

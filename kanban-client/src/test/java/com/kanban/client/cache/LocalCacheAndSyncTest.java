@@ -3,10 +3,14 @@ package com.kanban.client.cache;
 import com.kanban.client.api.SyncApiClient;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
+import com.kanban.common.dto.CreateCommentRequest;
+import com.kanban.common.dto.ManualTimeEntryRequest;
+import com.kanban.common.dto.MoveTaskRequest;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.SyncOperationDto;
 import com.kanban.common.dto.SyncResultDto;
 import com.kanban.common.dto.TaskDto;
+import com.kanban.common.dto.UpdateTaskRequest;
 import com.kanban.common.dto.WorkspaceDto;
 import com.kanban.common.enums.SyncOperationType;
 import com.kanban.common.enums.SyncStatus;
@@ -84,5 +88,18 @@ class LocalCacheAndSyncTest {
 
         cache.discardMutation("op-2");
         assertTrue(cache.listQueuedMutations().isEmpty());
+
+        syncManager.enqueueUpdateTask(100L, new UpdateTaskRequest("Offline edited", null, TaskType.STANDARD,
+                TaskPriority.HIGH, null, null, null, null, null, null, null, null, 2L));
+        syncManager.enqueueMoveTask(100L, new MoveTaskRequest(31L, 0, 2L));
+        syncManager.enqueueAddComment(100L, new CreateCommentRequest(null, "Queued comment"));
+        syncManager.enqueueLogTime(100L, new ManualTimeEntryRequest(Instant.now(), 45, "Offline work"));
+
+        List<SyncOperationDto> enqueued = cache.listPendingMutations();
+        assertEquals(4, enqueued.size());
+        assertEquals(SyncOperationType.UPDATE_TASK, enqueued.get(0).operationType());
+        assertEquals(SyncOperationType.MOVE_TASK, enqueued.get(1).operationType());
+        assertEquals(SyncOperationType.ADD_COMMENT, enqueued.get(2).operationType());
+        assertEquals(SyncOperationType.LOG_TIME, enqueued.get(3).operationType());
     }
 }
