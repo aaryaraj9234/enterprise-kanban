@@ -3,7 +3,11 @@ package com.kanban.client.api;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
 import com.kanban.common.dto.CreateBoardRequest;
+import com.kanban.common.dto.CreateWorkflowStatusRequest;
+import com.kanban.common.dto.CreateWorkflowTransitionRequest;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
+import com.kanban.common.dto.WorkflowStatusDto;
+import com.kanban.common.dto.WorkflowTransitionDto;
 import com.kanban.common.enums.WorkflowStatusCategory;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -77,5 +81,33 @@ class BoardApiClientTest {
         verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
         assertEquals("http://localhost:8080/api/v1/boards/7/columns/10", captor.getValue().uri().toString());
         assertEquals("PUT", captor.getValue().method());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void addsWorkflowStatusAndTransition() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> statusResp = mock(HttpResponse.class);
+        HttpResponse<String> transResp = mock(HttpResponse.class);
+
+        WorkflowStatusDto status = new WorkflowStatusDto(11L, 4L, "QA", "QA Review",
+                WorkflowStatusCategory.IN_PROGRESS, "#8B5CF6", 2, false);
+        WorkflowTransitionDto transition = new WorkflowTransitionDto(21L, 4L, 10L, "DEV", 11L, "QA", false, null);
+
+        when(statusResp.statusCode()).thenReturn(201);
+        when(statusResp.body()).thenReturn(objectMapper.writeValueAsString(status));
+        when(transResp.statusCode()).thenReturn(201);
+        when(transResp.body()).thenReturn(objectMapper.writeValueAsString(transition));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(statusResp, transResp);
+
+        BoardApiClient client = new BoardApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        WorkflowStatusDto createdStatus = client.addWorkflowStatus("jwt", 4L,
+                new CreateWorkflowStatusRequest("QA", "QA Review", WorkflowStatusCategory.IN_PROGRESS, "#8B5CF6", 2, false));
+        WorkflowTransitionDto createdTrans = client.addWorkflowTransition("jwt", 4L,
+                new CreateWorkflowTransitionRequest(10L, 11L, false, null));
+
+        assertEquals("QA", createdStatus.code());
+        assertEquals(21L, createdTrans.id());
     }
 }

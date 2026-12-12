@@ -72,5 +72,17 @@ class LocalCacheAndSyncTest {
 
         assertEquals(2, results.size());
         assertTrue(cache.listPendingMutations().isEmpty());
+
+        List<LocalCacheService.QueuedMutationEntry> unresolved = cache.listQueuedMutations();
+        assertEquals(1, unresolved.size());
+        assertEquals("op-2", unresolved.get(0).operationId());
+        assertEquals(SyncStatus.CONFLICT, unresolved.get(0).status());
+
+        cache.retryMutation("op-2", 3L);
+        assertEquals(1, cache.listPendingMutations().size());
+        assertEquals(3L, cache.listPendingMutations().get(0).baseVersion());
+
+        cache.discardMutation("op-2");
+        assertTrue(cache.listQueuedMutations().isEmpty());
     }
 }

@@ -76,6 +76,18 @@ public class AuthApiClient {
         http.send("PUT", "/api/v1/users/me/password", request, accessToken, Void.class);
     }
 
+    public UserProfileDto uploadAvatar(String accessToken, String filename, String contentType, byte[] bytes) {
+        return http.sendMultipartFile(
+                "/api/v1/users/me/avatar",
+                "file",
+                filename,
+                contentType,
+                bytes,
+                accessToken,
+                UserProfileDto.class
+        );
+    }
+
     /**
      * Runtime exception representing an HTTP or transport failure from client API calls.
      */

@@ -19,6 +19,10 @@ public class SyncManager {
         this.syncApiClient = syncApiClient;
     }
 
+    public LocalCacheService cacheService() {
+        return cacheService;
+    }
+
     public List<SyncResultDto> flushPendingMutations(String accessToken) {
         List<SyncOperationDto> pending = cacheService.listPendingMutations();
         if (pending.isEmpty()) {

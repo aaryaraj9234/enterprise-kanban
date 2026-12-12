@@ -4,10 +4,15 @@ import com.kanban.client.config.ClientConfig;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
 import com.kanban.common.dto.CreateBoardRequest;
+import com.kanban.common.dto.CreateWorkflowRequest;
+import com.kanban.common.dto.CreateWorkflowStatusRequest;
+import com.kanban.common.dto.CreateWorkflowTransitionRequest;
 import com.kanban.common.dto.DuplicateBoardRequest;
 import com.kanban.common.dto.ReorderBoardColumnsRequest;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
 import com.kanban.common.dto.WorkflowDto;
+import com.kanban.common.dto.WorkflowStatusDto;
+import com.kanban.common.dto.WorkflowTransitionDto;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,6 +46,36 @@ public class BoardApiClient {
     public List<WorkflowDto> listWorkflows(String accessToken, Long projectId) {
         return http.send("GET", "/api/v1/projects/" + projectId + "/workflows", null, accessToken,
                 new TypeReference<>() {});
+    }
+
+    public WorkflowDto createWorkflow(String accessToken, Long projectId, CreateWorkflowRequest request) {
+        return http.send("POST", "/api/v1/projects/" + projectId + "/workflows", request, accessToken, WorkflowDto.class);
+    }
+
+    public WorkflowDto createDefaultWorkflow(String accessToken, Long projectId) {
+        return http.send("POST", "/api/v1/projects/" + projectId + "/workflows/default", null, accessToken,
+                WorkflowDto.class);
+    }
+
+    public WorkflowStatusDto addWorkflowStatus(
+            String accessToken, Long workflowId, CreateWorkflowStatusRequest request) {
+        return http.send("POST", "/api/v1/workflows/" + workflowId + "/statuses", request, accessToken,
+                WorkflowStatusDto.class);
+    }
+
+    public void deleteWorkflowStatus(String accessToken, Long workflowId, Long statusId) {
+        http.send("DELETE", "/api/v1/workflows/" + workflowId + "/statuses/" + statusId, null, accessToken, Void.class);
+    }
+
+    public WorkflowTransitionDto addWorkflowTransition(
+            String accessToken, Long workflowId, CreateWorkflowTransitionRequest request) {
+        return http.send("POST", "/api/v1/workflows/" + workflowId + "/transitions", request, accessToken,
+                WorkflowTransitionDto.class);
+    }
+
+    public void deleteWorkflowTransition(String accessToken, Long workflowId, Long transitionId) {
+        http.send("DELETE", "/api/v1/workflows/" + workflowId + "/transitions/" + transitionId,
+                null, accessToken, Void.class);
     }
 
     public List<BoardDto> listBoards(String accessToken, Long projectId, boolean includeArchived) {

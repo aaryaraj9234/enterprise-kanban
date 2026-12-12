@@ -116,9 +116,11 @@ public class MainFrame extends JFrame {
     private final JButton newProjectButton = new JButton("+ New Project");
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
+    private final JButton workflowsButton = new JButton("Workflows");
     private final JButton automationsButton = new JButton("Automations");
     private final JButton acceptInviteButton = new JButton("Join via Invite");
     private final JButton notificationsButton = new JButton("Notifications");
+    private final JButton profileButton = new JButton("Account");
     private final JButton undoButton = new JButton("Undo");
     private final JButton redoButton = new JButton("Redo");
     private final JButton syncButton = new JButton("Sync Queue");
@@ -191,6 +193,7 @@ public class MainFrame extends JFrame {
         );
         this.boardViewPanel.setCommandManager(commandManager, this::updateUndoRedoButtons);
         this.boardViewPanel.setOnTaskSelected(this::openTaskDetailDialog);
+        this.boardViewPanel.setCacheService(syncManager.cacheService());
         this.listViewPanel = new ListViewPanel(
                 searchAndExportApiClient,
                 session.accessToken(),
@@ -293,6 +296,7 @@ public class MainFrame extends JFrame {
         rightActions.add(redoButton);
         rightActions.add(syncButton);
         rightActions.add(notificationsButton);
+        rightActions.add(profileButton);
         rightActions.add(acceptInviteButton);
         rightActions.add(refreshButton);
         rightActions.add(themeButton);
@@ -357,6 +361,7 @@ public class MainFrame extends JFrame {
         toolbar.add(newProjectButton);
         toolbar.add(duplicateProjectButton);
         toolbar.add(toggleArchiveButton);
+        toolbar.add(workflowsButton);
         toolbar.add(automationsButton);
 
         header.add(projectsTitle, BorderLayout.WEST);
@@ -436,10 +441,12 @@ public class MainFrame extends JFrame {
         workloadTabButton.addActionListener(e -> switchViewCard(CARD_WORKLOAD));
         analyticsTabButton.addActionListener(e -> switchViewCard(CARD_ANALYTICS));
         notificationsButton.addActionListener(e -> openNotificationsDialog());
+        profileButton.addActionListener(e -> openProfileDialog());
+        workflowsButton.addActionListener(e -> openWorkflowBuilderDialog());
         automationsButton.addActionListener(e -> openAutomationDialog());
         undoButton.addActionListener(e -> executeUndo());
         redoButton.addActionListener(e -> executeRedo());
-        syncButton.addActionListener(e -> flushOfflineQueue());
+        syncButton.addActionListener(e -> openSyncConflictsDialog());
         refreshButton.addActionListener(e -> {
             OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
             loadOrganizations(selected != null ? selected.id() : null);
@@ -500,7 +507,12 @@ public class MainFrame extends JFrame {
         boolean includeArchived = includeArchivedCheck.isSelected();
         runAsync(
                 "Loading projects...",
-                () -> tenantApiClient.listProjects(session.accessToken(), workspaceId, includeArchived),
+                () -> {
+                    List<ProjectDto> projects = tenantApiClient.listProjects(
+                            session.accessToken(), workspaceId, includeArchived);
+                    projects.forEach(syncManager.cacheService()::cacheProject);
+                    return projects;
+                },
                 projects -> {
                     projectListModel.clear();
                     projects.forEach(projectListModel::addElement);
@@ -719,6 +731,36 @@ public class MainFrame extends JFrame {
         dialog.setVisible(true);
     }
 
+    private void openProfileDialog() {
+        ProfileDialog dialog = new ProfileDialog(
+                this,
+                authApiClient,
+                session.accessToken(),
+                session.user(),
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+    }
+
+    private void openWorkflowBuilderDialog() {
+        ProjectDto selected = projectList.getSelectedValue();
+        if (selected == null) {
+            showStatus("Select a project first.", true);
+            return;
+        }
+        WorkflowBuilderDialog dialog = new WorkflowBuilderDialog(
+                this,
+                boardApiClient,
+                session.accessToken(),
+                selected,
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+        boardViewPanel.reload();
+    }
+
     private void loadAnalyticsForProject(ProjectDto project) {
         if (project == null) {
             analyticsPanel.render(null);
@@ -811,15 +853,16 @@ public class MainFrame extends JFrame {
         }
     }
 
-    private void flushOfflineQueue() {
-        runAsync(
-                "Synchronizing offline queue...",
-                () -> syncManager.flushPendingMutations(session.accessToken()),
-                (List<SyncResultDto> results) -> {
-                    showStatus("Synced " + results.size() + " offline mutation(s).", false);
-                    reloadActiveProjectViews();
-                }
+    private void openSyncConflictsDialog() {
+        SyncConflictsDialog dialog = new SyncConflictsDialog(
+                this,
+                syncManager,
+                session.accessToken(),
+                this::reloadActiveProjectViews,
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
         );
+        dialog.setVisible(true);
     }
 
     private void selectMatchingOrg(List<OrganizationDto> orgs, Long preferredId) {

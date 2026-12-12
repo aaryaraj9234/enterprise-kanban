@@ -1,7 +1,9 @@
 package com.kanban.client.view;
 
+import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.TaskApiClient;
+import com.kanban.client.cache.LocalCacheService;
 import com.kanban.client.command.CommandManager;
 import com.kanban.client.command.UndoableCommand;
 import com.kanban.common.dto.BoardColumnDto;
@@ -73,7 +75,12 @@ public class BoardViewPanel extends JPanel {
     private CommandManager commandManager;
     private Runnable onCommandHistoryChanged;
     private Consumer<TaskDto> onTaskSelected;
+    private LocalCacheService cacheService;
     private final Map<Long, TaskDto> renderedTasksById = new HashMap<>();
+
+    public void setCacheService(LocalCacheService cacheService) {
+        this.cacheService = cacheService;
+    }
 
     public void setOnTaskSelected(Consumer<TaskDto> onTaskSelected) {
         this.onTaskSelected = onTaskSelected;
@@ -171,7 +178,13 @@ public class BoardViewPanel extends JPanel {
 
     private void loadBoards(Long projectId, Long preferredBoardId) {
         runAsync(
-                () -> boardApiClient.listBoards(accessToken, projectId, false),
+                () -> {
+                    List<BoardDto> boards = boardApiClient.listBoards(accessToken, projectId, false);
+                    if (cacheService != null) {
+                        boards.forEach(cacheService::cacheBoard);
+                    }
+                    return boards;
+                },
                 boards -> {
                     suppressingEvents = true;
                     boardCombo.setModel(new DefaultComboBoxModel<>(boards.toArray(BoardDto[]::new)));
@@ -203,7 +216,20 @@ public class BoardViewPanel extends JPanel {
         }
         archiveBoardButton.setText(board.archived() ? "Restore Board" : "Archive Board");
         runAsync(
-                () -> taskApiClient.listBoardTasks(accessToken, board.id(), false),
+                () -> {
+                    try {
+                        List<TaskDto> tasks = taskApiClient.listBoardTasks(accessToken, board.id(), false);
+                        if (cacheService != null) {
+                            cacheService.cacheBoardTasks(board.id(), tasks);
+                        }
+                        return tasks;
+                    } catch (AuthApiClient.ApiException ex) {
+                        if (ex.statusCode() == 0 && cacheService != null) {
+                            return cacheService.listCachedBoardTasks(board.id());
+                        }
+                        throw ex;
+                    }
+                },
                 tasks -> renderBoardWithTasks(board, tasks)
         );
     }

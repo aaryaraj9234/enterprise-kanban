@@ -268,6 +268,68 @@ public class LocalCacheService {
         }
     }
 
+    public List<QueuedMutationEntry> listQueuedMutations() {
+        String sql = "SELECT operation_id, operation_type, entity_id, base_version, payload_json, status, retry_count, last_error " +
+                "FROM offline_mutation_queue WHERE status IN ('PENDING', 'CONFLICT', 'FAILED') ORDER BY id ASC";
+        List<QueuedMutationEntry> entries = new ArrayList<>();
+        try (Connection conn = openConnection(); PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                long rawVersion = rs.getLong(4);
+                Long baseVersion = rs.wasNull() ? null : rawVersion;
+                entries.add(new QueuedMutationEntry(
+                        rs.getString(1),
+                        SyncOperationType.valueOf(rs.getString(2)),
+                        rs.getLong(3),
+                        baseVersion,
+                        rs.getString(5),
+                        SyncStatus.valueOf(rs.getString(6)),
+                        rs.getInt(7),
+                        rs.getString(8)
+                ));
+            }
+            return entries;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read queued mutations", ex);
+        }
+    }
+
+    public void retryMutation(String operationId, Long newBaseVersion) {
+        String sql = "UPDATE offline_mutation_queue SET status = 'PENDING', base_version = ?, last_error = NULL WHERE operation_id = ?";
+        try (Connection conn = openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (newBaseVersion != null) {
+                ps.setLong(1, newBaseVersion);
+            } else {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            }
+            ps.setString(2, operationId);
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to reset mutation for retry", ex);
+        }
+    }
+
+    public void discardMutation(String operationId) {
+        String sql = "DELETE FROM offline_mutation_queue WHERE operation_id = ?";
+        try (Connection conn = openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, operationId);
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to discard mutation", ex);
+        }
+    }
+
+    public record QueuedMutationEntry(
+            String operationId,
+            SyncOperationType operationType,
+            long entityId,
+            Long baseVersion,
+            String payloadJson,
+            SyncStatus status,
+            int retryCount,
+            String lastError
+    ) {
+    }
+
     private Connection openConnection() throws SQLException {
         Connection conn = DriverManager.getConnection(jdbcUrl);
         try (Statement s = conn.createStatement()) {
