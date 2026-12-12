@@ -23,18 +23,26 @@ import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingWorker;
+import javax.swing.TransferHandler;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.Transferable;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -64,6 +72,12 @@ public class BoardViewPanel extends JPanel {
     private boolean suppressingEvents;
     private CommandManager commandManager;
     private Runnable onCommandHistoryChanged;
+    private Consumer<TaskDto> onTaskSelected;
+    private final Map<Long, TaskDto> renderedTasksById = new HashMap<>();
+
+    public void setOnTaskSelected(Consumer<TaskDto> onTaskSelected) {
+        this.onTaskSelected = onTaskSelected;
+    }
 
     public void setCommandManager(CommandManager commandManager, Runnable onCommandHistoryChanged) {
         this.commandManager = commandManager;
@@ -196,6 +210,10 @@ public class BoardViewPanel extends JPanel {
 
     private void renderBoardWithTasks(BoardDto board, List<TaskDto> tasks) {
         columnsCanvas.removeAll();
+        renderedTasksById.clear();
+        for (TaskDto task : tasks) {
+            renderedTasksById.put(task.id(), task);
+        }
         Map<Long, List<TaskDto>> tasksByColumn = tasks.stream()
                 .collect(Collectors.groupingBy(TaskDto::columnId));
         for (BoardColumnDto col : board.columns()) {
@@ -231,6 +249,7 @@ public class BoardViewPanel extends JPanel {
 
         JPanel taskListPanel = new JPanel();
         taskListPanel.setLayout(new BoxLayout(taskListPanel, BoxLayout.Y_AXIS));
+        taskListPanel.setTransferHandler(new ColumnDropTransferHandler(board, col));
         for (TaskDto task : tasks) {
             taskListPanel.add(createTaskCard(board, task));
             taskListPanel.add(Box.createVerticalStrut(6));
@@ -273,14 +292,42 @@ public class BoardViewPanel extends JPanel {
         JPanel bottom = new JPanel(new BorderLayout(4, 0));
         JLabel progressLabel = new JLabel(task.completionPercent() + "%");
         progressLabel.setFont(progressLabel.getFont().deriveFont(10f));
+        JButton openButton = new JButton("Open");
+        openButton.addActionListener(e -> {
+            if (onTaskSelected != null) {
+                onTaskSelected.accept(task);
+            }
+        });
         JButton moveButton = new JButton("Move");
         moveButton.addActionListener(e -> promptMoveTask(board, task));
+        JPanel cardButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        cardButtons.add(openButton);
+        cardButtons.add(moveButton);
         bottom.add(progressLabel, BorderLayout.WEST);
-        bottom.add(moveButton, BorderLayout.EAST);
+        bottom.add(cardButtons, BorderLayout.EAST);
 
         item.add(keyLabel, BorderLayout.NORTH);
         item.add(titleLabel, BorderLayout.CENTER);
         item.add(bottom, BorderLayout.SOUTH);
+        item.setTransferHandler(new TaskCardTransferHandler(task));
+        item.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && onTaskSelected != null) {
+                    onTaskSelected.accept(task);
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) {
+                    TransferHandler handler = item.getTransferHandler();
+                    if (handler != null) {
+                        handler.exportAsDrag(item, e, TransferHandler.MOVE);
+                    }
+                }
+            }
+        });
         return item;
     }
 
@@ -315,52 +362,110 @@ public class BoardViewPanel extends JPanel {
         }
         for (BoardColumnDto col : cols) {
             if (col.name().equals(selectedName.toString())) {
-                Long targetColumnId = col.id();
-                Long originalColumnId = task.columnId();
-                if (commandManager != null && originalColumnId != null && !originalColumnId.equals(targetColumnId)) {
-                    AtomicReference<TaskDto> latestTask = new AtomicReference<>(task);
-                    UndoableCommand moveCmd = new UndoableCommand() {
-                        @Override
-                        public void execute() {
-                            TaskDto current = latestTask.get();
-                            TaskDto updated = taskApiClient.moveTask(accessToken, current.id(),
-                                    new MoveTaskRequest(targetColumnId, null, current.version()));
-                            latestTask.set(updated);
-                        }
-
-                        @Override
-                        public void undo() {
-                            TaskDto current = latestTask.get();
-                            TaskDto reverted = taskApiClient.moveTask(accessToken, current.id(),
-                                    new MoveTaskRequest(originalColumnId, null, current.version()));
-                            latestTask.set(reverted);
-                        }
-
-                        @Override
-                        public String description() {
-                            return "Move " + task.taskKey() + " to " + col.name();
-                        }
-                    };
-                    runAsync(
-                            () -> {
-                                commandManager.execute(moveCmd);
-                                return latestTask.get();
-                            },
-                            moved -> {
-                                if (onCommandHistoryChanged != null) {
-                                    onCommandHistoryChanged.run();
-                                }
-                                loadBoards(currentProject.id(), board.id());
-                            }
-                    );
-                } else {
-                    runAsync(
-                            () -> taskApiClient.moveTask(accessToken, task.id(),
-                                    new MoveTaskRequest(targetColumnId, null, task.version())),
-                            moved -> loadBoards(currentProject.id(), board.id())
-                    );
-                }
+                executeMoveTask(board, task, col.id(), col.name());
                 return;
+            }
+        }
+    }
+
+    private void executeMoveTask(BoardDto board, TaskDto task, Long targetColumnId, String targetColName) {
+        Long originalColumnId = task.columnId();
+        if (targetColumnId == null || targetColumnId.equals(originalColumnId)) {
+            return;
+        }
+        if (commandManager != null && originalColumnId != null) {
+            AtomicReference<TaskDto> latestTask = new AtomicReference<>(task);
+            UndoableCommand moveCmd = new UndoableCommand() {
+                @Override
+                public void execute() {
+                    TaskDto current = latestTask.get();
+                    TaskDto updated = taskApiClient.moveTask(accessToken, current.id(),
+                            new MoveTaskRequest(targetColumnId, null, current.version()));
+                    latestTask.set(updated);
+                }
+
+                @Override
+                public void undo() {
+                    TaskDto current = latestTask.get();
+                    TaskDto reverted = taskApiClient.moveTask(accessToken, current.id(),
+                            new MoveTaskRequest(originalColumnId, null, current.version()));
+                    latestTask.set(reverted);
+                }
+
+                @Override
+                public String description() {
+                    return "Move " + task.taskKey() + " to " + targetColName;
+                }
+            };
+            runAsync(
+                    () -> {
+                        commandManager.execute(moveCmd);
+                        return latestTask.get();
+                    },
+                    moved -> {
+                        if (onCommandHistoryChanged != null) {
+                            onCommandHistoryChanged.run();
+                        }
+                        loadBoards(currentProject.id(), board.id());
+                    }
+            );
+        } else {
+            runAsync(
+                    () -> taskApiClient.moveTask(accessToken, task.id(),
+                            new MoveTaskRequest(targetColumnId, null, task.version())),
+                    moved -> loadBoards(currentProject.id(), board.id())
+            );
+        }
+    }
+
+    private static final class TaskCardTransferHandler extends TransferHandler {
+        private final TaskDto task;
+
+        TaskCardTransferHandler(TaskDto task) {
+            this.task = task;
+        }
+
+        @Override
+        public int getSourceActions(JComponent c) {
+            return MOVE;
+        }
+
+        @Override
+        protected Transferable createTransferable(JComponent c) {
+            return new StringSelection(String.valueOf(task.id()));
+        }
+    }
+
+    private final class ColumnDropTransferHandler extends TransferHandler {
+        private final BoardDto board;
+        private final BoardColumnDto column;
+
+        ColumnDropTransferHandler(BoardDto board, BoardColumnDto column) {
+            this.board = board;
+            this.column = column;
+        }
+
+        @Override
+        public boolean canImport(TransferSupport support) {
+            return support.isDataFlavorSupported(DataFlavor.stringFlavor);
+        }
+
+        @Override
+        public boolean importData(TransferSupport support) {
+            if (!canImport(support)) {
+                return false;
+            }
+            try {
+                String idStr = (String) support.getTransferable().getTransferData(DataFlavor.stringFlavor);
+                Long taskId = Long.parseLong(idStr.trim());
+                TaskDto dragged = renderedTasksById.get(taskId);
+                if (dragged == null || column.id().equals(dragged.columnId())) {
+                    return false;
+                }
+                executeMoveTask(board, dragged, column.id(), column.name());
+                return true;
+            } catch (Exception ex) {
+                return false;
             }
         }
     }

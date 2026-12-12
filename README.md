@@ -20,7 +20,17 @@ A desktop-first, client-server project management and collaboration platform bui
 | 2 | Maven Multi-Module Setup | Completed |
 | 3 | Database Architecture | Completed |
 | 4 | Database Connectivity and Migrations | Completed |
-| 5–30 | Core Implementation, Testing & Packaging | Pending |
+| 5 | JWT Authentication, User Profiles & Swing AuthFrame | Completed |
+| 6 | Multi-Tenant Orgs, Workspaces, Projects, Invitations & RBAC | Completed |
+| 7 | Custom Workflows, Kanban Boards, WIP Limits & BoardViewPanel | Completed |
+| 8 | Tasks, Subtasks, Checklists, Labels & Live Task Cards | Completed |
+| 9 | TaskDependencyEngine (DFS Cycle Check & Overrides) | Completed |
+| 10 | Threaded Comments, @Mentions, Attachment Vault & Notifications | Completed |
+| 11 | Time Tracking, AutomationEngine, Search & Saved Filters | Completed |
+| 12 | Analytics, CSV/PDF Exports, STOMP Events, Offline Sync & Undo/Redo | Completed |
+| 13 | Deadline Scheduler, List/Timeline/Analytics/Notification Swing Views | Completed |
+| 14 | Calendar & Workload Views, TaskDetailDialog & Board Drag-and-Drop | Completed |
+| 15+ | Packaging (`jpackage`) & Deployment Hardening | Pending |
 
 ## Quick Build
 ```powershell

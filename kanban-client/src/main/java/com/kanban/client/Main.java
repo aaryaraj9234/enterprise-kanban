@@ -3,6 +3,7 @@ package com.kanban.client;
 import com.kanban.client.api.AnalyticsApiClient;
 import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
+import com.kanban.client.api.CollaborationApiClient;
 import com.kanban.client.api.NotificationApiClient;
 import com.kanban.client.api.SearchAndExportApiClient;
 import com.kanban.client.api.SyncApiClient;
@@ -35,6 +36,7 @@ public final class Main {
         SearchAndExportApiClient searchAndExportApiClient = new SearchAndExportApiClient(config);
         NotificationApiClient notificationApiClient = new NotificationApiClient(config);
         AnalyticsApiClient analyticsApiClient = new AnalyticsApiClient(config);
+        CollaborationApiClient collaborationApiClient = new CollaborationApiClient(config);
         LocalCacheService localCacheService = new LocalCacheService(config.localCachePath());
         SyncManager syncManager = new SyncManager(localCacheService, new SyncApiClient(config));
         CommandManager commandManager = new CommandManager();
@@ -46,7 +48,7 @@ public final class Main {
                     session -> new MainFrame(
                             config, session, authApiClient, tenantApiClient, boardApiClient, taskApiClient,
                             searchAndExportApiClient, notificationApiClient, analyticsApiClient,
-                            syncManager, commandManager
+                            collaborationApiClient, syncManager, commandManager
                     ).setVisible(true)
             );
             authFrame.setVisible(true);

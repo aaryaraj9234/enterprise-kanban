@@ -3,6 +3,7 @@ package com.kanban.client.view;
 import com.kanban.client.api.AnalyticsApiClient;
 import com.kanban.client.api.AuthApiClient;
 import com.kanban.client.api.BoardApiClient;
+import com.kanban.client.api.CollaborationApiClient;
 import com.kanban.client.api.NotificationApiClient;
 import com.kanban.client.api.SearchAndExportApiClient;
 import com.kanban.client.api.SyncApiClient;
@@ -24,6 +25,7 @@ import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.RefreshTokenRequest;
 import com.kanban.common.dto.SyncResultDto;
+import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.WorkspaceDto;
 
 import javax.swing.BorderFactory;
@@ -64,6 +66,8 @@ public class MainFrame extends JFrame {
     private static final String CARD_BOARD = "BOARD";
     private static final String CARD_LIST = "LIST";
     private static final String CARD_TIMELINE = "TIMELINE";
+    private static final String CARD_CALENDAR = "CALENDAR";
+    private static final String CARD_WORKLOAD = "WORKLOAD";
     private static final String CARD_ANALYTICS = "ANALYTICS";
 
     private final ClientConfig config;
@@ -75,11 +79,14 @@ public class MainFrame extends JFrame {
     private final SearchAndExportApiClient searchAndExportApiClient;
     private final NotificationApiClient notificationApiClient;
     private final AnalyticsApiClient analyticsApiClient;
+    private final CollaborationApiClient collaborationApiClient;
     private final SyncManager syncManager;
     private final CommandManager commandManager;
     private final BoardViewPanel boardViewPanel;
     private final ListViewPanel listViewPanel;
     private final TimelineGanttPanel timelineGanttPanel;
+    private final CalendarViewPanel calendarViewPanel;
+    private final WorkloadViewPanel workloadViewPanel;
     private final AnalyticsPanel analyticsPanel = new AnalyticsPanel();
 
     private final CardLayout viewCardLayout = new CardLayout();
@@ -87,6 +94,8 @@ public class MainFrame extends JFrame {
     private final JButton boardTabButton = new JButton("Board");
     private final JButton listTabButton = new JButton("List");
     private final JButton timelineTabButton = new JButton("Timeline");
+    private final JButton calendarTabButton = new JButton("Calendar");
+    private final JButton workloadTabButton = new JButton("Workload");
     private final JButton analyticsTabButton = new JButton("Analytics");
 
     private final JComboBox<OrganizationDto> orgCombo = new JComboBox<>();
@@ -130,6 +139,7 @@ public class MainFrame extends JFrame {
                 new SearchAndExportApiClient(config),
                 new NotificationApiClient(config),
                 new AnalyticsApiClient(config),
+                new CollaborationApiClient(config),
                 new SyncManager(new LocalCacheService(config.localCachePath()), new SyncApiClient(config)),
                 new CommandManager()
         );
@@ -145,6 +155,7 @@ public class MainFrame extends JFrame {
             SearchAndExportApiClient searchAndExportApiClient,
             NotificationApiClient notificationApiClient,
             AnalyticsApiClient analyticsApiClient,
+            CollaborationApiClient collaborationApiClient,
             SyncManager syncManager,
             CommandManager commandManager
     ) {
@@ -158,6 +169,7 @@ public class MainFrame extends JFrame {
         this.searchAndExportApiClient = searchAndExportApiClient;
         this.notificationApiClient = notificationApiClient;
         this.analyticsApiClient = analyticsApiClient;
+        this.collaborationApiClient = collaborationApiClient;
         this.syncManager = syncManager;
         this.commandManager = commandManager;
         this.boardViewPanel = new BoardViewPanel(
@@ -168,6 +180,7 @@ public class MainFrame extends JFrame {
                 err -> showStatus(err, true)
         );
         this.boardViewPanel.setCommandManager(commandManager, this::updateUndoRedoButtons);
+        this.boardViewPanel.setOnTaskSelected(this::openTaskDetailDialog);
         this.listViewPanel = new ListViewPanel(
                 searchAndExportApiClient,
                 session.accessToken(),
@@ -176,6 +189,18 @@ public class MainFrame extends JFrame {
         );
         this.timelineGanttPanel = new TimelineGanttPanel(
                 searchAndExportApiClient,
+                session.accessToken(),
+                err -> showStatus(err, true)
+        );
+        this.calendarViewPanel = new CalendarViewPanel(
+                searchAndExportApiClient,
+                session.accessToken(),
+                err -> showStatus(err, true)
+        );
+        this.calendarViewPanel.setOnTaskSelected(this::openTaskDetailDialog);
+        this.workloadViewPanel = new WorkloadViewPanel(
+                analyticsApiClient,
+                collaborationApiClient,
                 session.accessToken(),
                 err -> showStatus(err, true)
         );
@@ -322,6 +347,8 @@ public class MainFrame extends JFrame {
         viewCardsPanel.add(boardViewPanel, CARD_BOARD);
         viewCardsPanel.add(listViewPanel, CARD_LIST);
         viewCardsPanel.add(timelineGanttPanel, CARD_TIMELINE);
+        viewCardsPanel.add(calendarViewPanel, CARD_CALENDAR);
+        viewCardsPanel.add(workloadViewPanel, CARD_WORKLOAD);
         viewCardsPanel.add(analyticsPanel, CARD_ANALYTICS);
 
         JPanel workspaceArea = new JPanel(new BorderLayout(8, 8));
@@ -329,6 +356,8 @@ public class MainFrame extends JFrame {
         viewSwitcherBar.add(boardTabButton);
         viewSwitcherBar.add(listTabButton);
         viewSwitcherBar.add(timelineTabButton);
+        viewSwitcherBar.add(calendarTabButton);
+        viewSwitcherBar.add(workloadTabButton);
         viewSwitcherBar.add(analyticsTabButton);
         workspaceArea.add(viewSwitcherBar, BorderLayout.NORTH);
         workspaceArea.add(viewCardsPanel, BorderLayout.CENTER);
@@ -376,12 +405,16 @@ public class MainFrame extends JFrame {
                 boardViewPanel.setProject(selected);
                 listViewPanel.setProject(selected);
                 timelineGanttPanel.setProject(selected);
+                calendarViewPanel.setProject(selected);
+                workloadViewPanel.setProject(selected);
                 loadAnalyticsForProject(selected);
             }
         });
         boardTabButton.addActionListener(e -> switchViewCard(CARD_BOARD));
         listTabButton.addActionListener(e -> switchViewCard(CARD_LIST));
         timelineTabButton.addActionListener(e -> switchViewCard(CARD_TIMELINE));
+        calendarTabButton.addActionListener(e -> switchViewCard(CARD_CALENDAR));
+        workloadTabButton.addActionListener(e -> switchViewCard(CARD_WORKLOAD));
         analyticsTabButton.addActionListener(e -> switchViewCard(CARD_ANALYTICS));
         notificationsButton.addActionListener(e -> openNotificationsDialog());
         undoButton.addActionListener(e -> executeUndo());
@@ -588,7 +621,7 @@ public class MainFrame extends JFrame {
                             nextSession -> new MainFrame(
                                     config, nextSession, authApiClient, tenantApiClient, boardApiClient, taskApiClient,
                                     searchAndExportApiClient, notificationApiClient, analyticsApiClient,
-                                    syncManager, commandManager
+                                    collaborationApiClient, syncManager, commandManager
                             ).setVisible(true)
                     );
                     authFrame.setVisible(true);
@@ -606,7 +639,27 @@ public class MainFrame extends JFrame {
             listViewPanel.reload();
         } else if (CARD_TIMELINE.equals(card)) {
             timelineGanttPanel.reload();
+        } else if (CARD_CALENDAR.equals(card)) {
+            calendarViewPanel.reload();
+        } else if (CARD_WORKLOAD.equals(card)) {
+            workloadViewPanel.reload();
         }
+    }
+
+    private void openTaskDetailDialog(TaskDto task) {
+        if (task == null) {
+            return;
+        }
+        TaskDetailDialog dialog = new TaskDetailDialog(
+                this,
+                taskApiClient,
+                collaborationApiClient,
+                session.accessToken(),
+                task,
+                this::reloadActiveProjectViews,
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
     }
 
     private void loadAnalyticsForProject(ProjectDto project) {
@@ -694,6 +747,8 @@ public class MainFrame extends JFrame {
         boardViewPanel.reload();
         listViewPanel.reload();
         timelineGanttPanel.reload();
+        calendarViewPanel.reload();
+        workloadViewPanel.reload();
         if (CARD_ANALYTICS.equals(activeViewCard)) {
             loadAnalyticsForProject(projectList.getSelectedValue());
         }
