@@ -1,8 +1,13 @@
 package com.kanban.client.api;
 
+import com.kanban.common.dto.CreateInvitationRequest;
+import com.kanban.common.dto.CreateLabelRequest;
 import com.kanban.common.dto.CreateProjectRequest;
+import com.kanban.common.dto.InvitationDto;
+import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
+import com.kanban.common.enums.Role;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
@@ -77,5 +82,33 @@ class TenantApiClientTest {
         verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
         assertEquals("http://localhost:8080/api/v1/workspaces/2/projects", captor.getValue().uri().toString());
         assertEquals("POST", captor.getValue().method());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createsInvitationAndProjectLabel() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> inviteResp = mock(HttpResponse.class);
+        HttpResponse<String> labelResp = mock(HttpResponse.class);
+
+        InvitationDto inv = new InvitationDto(1L, 10L, null, null, "new@acme.com", Role.DEVELOPER,
+                "PENDING", Instant.now().plusSeconds(3600), 1L, Instant.now(), "dev-tok");
+        LabelDto label = new LabelDto(3L, 5L, "Security", "#EF4444");
+
+        when(inviteResp.statusCode()).thenReturn(201);
+        when(inviteResp.body()).thenReturn(objectMapper.writeValueAsString(inv));
+        when(labelResp.statusCode()).thenReturn(201);
+        when(labelResp.body()).thenReturn(objectMapper.writeValueAsString(label));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(inviteResp, labelResp);
+
+        TenantApiClient client = new TenantApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        InvitationDto createdInv = client.createInvitation("token-123", 10L,
+                new CreateInvitationRequest("new@acme.com", Role.DEVELOPER, null, null));
+        LabelDto createdLabel = client.createProjectLabel("token-123", 5L,
+                new CreateLabelRequest("Security", "#EF4444"));
+
+        assertEquals("dev-tok", createdInv.devInvitationToken());
+        assertEquals("Security", createdLabel.name());
     }
 }

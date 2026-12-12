@@ -1,6 +1,7 @@
 package com.kanban.client.api;
 
 import com.kanban.client.config.ClientConfig;
+import com.kanban.common.dto.BulkTaskActionRequest;
 import com.kanban.common.dto.CreateTaskRequest;
 import com.kanban.common.dto.MoveTaskRequest;
 import com.kanban.common.dto.TaskDto;
@@ -55,5 +56,14 @@ public class TaskApiClient {
     public TaskDto setArchived(String accessToken, Long taskId, boolean archived) {
         String action = archived ? "archive" : "restore";
         return http.send("POST", "/api/v1/tasks/" + taskId + "/" + action, null, accessToken, TaskDto.class);
+    }
+
+    public TaskDto duplicateTask(String accessToken, Long taskId) {
+        return http.send("POST", "/api/v1/tasks/" + taskId + "/duplicate", null, accessToken, TaskDto.class);
+    }
+
+    public List<TaskDto> bulkAction(String accessToken, Long projectId, BulkTaskActionRequest request) {
+        return http.send("POST", "/api/v1/projects/" + projectId + "/tasks/bulk", request, accessToken,
+                new TypeReference<>() {});
     }
 }

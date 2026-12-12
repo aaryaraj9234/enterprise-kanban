@@ -2,13 +2,21 @@ package com.kanban.client.api;
 
 import com.kanban.client.config.ClientConfig;
 import com.kanban.common.dto.AcceptInvitationRequest;
+import com.kanban.common.dto.ActivityLogDto;
+import com.kanban.common.dto.AssignMemberRoleRequest;
+import com.kanban.common.dto.CreateInvitationRequest;
+import com.kanban.common.dto.CreateLabelRequest;
 import com.kanban.common.dto.CreateOrganizationRequest;
 import com.kanban.common.dto.CreateProjectRequest;
+import com.kanban.common.dto.CreateTeamRequest;
 import com.kanban.common.dto.CreateWorkspaceRequest;
 import com.kanban.common.dto.DuplicateProjectRequest;
 import com.kanban.common.dto.InvitationDto;
+import com.kanban.common.dto.LabelDto;
+import com.kanban.common.dto.MemberDto;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
+import com.kanban.common.dto.TeamDto;
 import com.kanban.common.dto.WorkspaceDto;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -81,5 +89,70 @@ public class TenantApiClient {
 
     public InvitationDto acceptInvitation(String accessToken, AcceptInvitationRequest request) {
         return http.send("POST", "/api/v1/invitations/accept", request, accessToken, InvitationDto.class);
+    }
+
+    public List<MemberDto> listOrgMembers(String accessToken, Long orgId) {
+        return http.send("GET", "/api/v1/organizations/" + orgId + "/members", null, accessToken,
+                new TypeReference<>() {});
+    }
+
+    public MemberDto assignOrgMemberRole(String accessToken, Long orgId, AssignMemberRoleRequest request) {
+        return http.send("PUT", "/api/v1/organizations/" + orgId + "/members", request, accessToken, MemberDto.class);
+    }
+
+    public void removeOrgMember(String accessToken, Long orgId, Long userId) {
+        http.send("DELETE", "/api/v1/organizations/" + orgId + "/members/" + userId, null, accessToken, Void.class);
+    }
+
+    public List<TeamDto> listTeams(String accessToken, Long orgId) {
+        return http.send("GET", "/api/v1/organizations/" + orgId + "/teams", null, accessToken,
+                new TypeReference<>() {});
+    }
+
+    public TeamDto createTeam(String accessToken, Long orgId, CreateTeamRequest request) {
+        return http.send("POST", "/api/v1/organizations/" + orgId + "/teams", request, accessToken, TeamDto.class);
+    }
+
+    public TeamDto addTeamMember(String accessToken, Long orgId, Long teamId, Long userId) {
+        return http.send("POST", "/api/v1/organizations/" + orgId + "/teams/" + teamId + "/members/" + userId,
+                null, accessToken, TeamDto.class);
+    }
+
+    public TeamDto removeTeamMember(String accessToken, Long orgId, Long teamId, Long userId) {
+        return http.send("DELETE", "/api/v1/organizations/" + orgId + "/teams/" + teamId + "/members/" + userId,
+                null, accessToken, TeamDto.class);
+    }
+
+    public List<InvitationDto> listInvitations(String accessToken, Long orgId) {
+        return http.send("GET", "/api/v1/organizations/" + orgId + "/invitations", null, accessToken,
+                new TypeReference<>() {});
+    }
+
+    public InvitationDto createInvitation(String accessToken, Long orgId, CreateInvitationRequest request) {
+        return http.send("POST", "/api/v1/organizations/" + orgId + "/invitations", request, accessToken,
+                InvitationDto.class);
+    }
+
+    public void revokeInvitation(String accessToken, Long orgId, Long invitationId) {
+        http.send("DELETE", "/api/v1/organizations/" + orgId + "/invitations/" + invitationId,
+                null, accessToken, Void.class);
+    }
+
+    public List<ActivityLogDto> listOrgActivity(String accessToken, Long orgId, int page, int size) {
+        return http.send("GET", "/api/v1/organizations/" + orgId + "/activity?page=" + page + "&size=" + size,
+                null, accessToken, new TypeReference<>() {});
+    }
+
+    public List<LabelDto> listProjectLabels(String accessToken, Long projectId) {
+        return http.send("GET", "/api/v1/projects/" + projectId + "/labels", null, accessToken,
+                new TypeReference<>() {});
+    }
+
+    public LabelDto createProjectLabel(String accessToken, Long projectId, CreateLabelRequest request) {
+        return http.send("POST", "/api/v1/projects/" + projectId + "/labels", request, accessToken, LabelDto.class);
+    }
+
+    public void deleteProjectLabel(String accessToken, Long projectId, Long labelId) {
+        http.send("DELETE", "/api/v1/projects/" + projectId + "/labels/" + labelId, null, accessToken, Void.class);
     }
 }

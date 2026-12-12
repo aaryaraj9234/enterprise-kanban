@@ -151,9 +151,15 @@ public class TaskDetailDialog extends JDialog {
         tabs.addTab("Attachments", buildAttachmentsTab());
         tabs.addTab("Time Tracking", buildTimeTrackingTab());
 
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JButton duplicateButton = new JButton("Duplicate Task");
+        JButton archiveButton = new JButton(task.archived() ? "Restore Task" : "Archive Task");
         JButton closeButton = new JButton("Close");
+        duplicateButton.addActionListener(e -> duplicateCurrentTask(duplicateButton));
+        archiveButton.addActionListener(e -> toggleArchiveCurrentTask(archiveButton));
         closeButton.addActionListener(e -> dispose());
+        footer.add(duplicateButton);
+        footer.add(archiveButton);
         footer.add(closeButton);
 
         root.add(headerLabel, BorderLayout.NORTH);
@@ -1047,6 +1053,55 @@ public class TaskDetailDialog extends JDialog {
                     loadAttachments();
                 } catch (Exception ex) {
                     handleWorkerError("Failed to delete attachment", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void duplicateCurrentTask(JButton btn) {
+        btn.setEnabled(false);
+        new SwingWorker<TaskDto, Void>() {
+            @Override
+            protected TaskDto doInBackground() {
+                return taskApiClient.duplicateTask(accessToken, task.id());
+            }
+
+            @Override
+            protected void done() {
+                btn.setEnabled(true);
+                try {
+                    get();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                    dispose();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to duplicate task", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void toggleArchiveCurrentTask(JButton btn) {
+        boolean targetArchived = !task.archived();
+        btn.setEnabled(false);
+        new SwingWorker<TaskDto, Void>() {
+            @Override
+            protected TaskDto doInBackground() {
+                return taskApiClient.setArchived(accessToken, task.id(), targetArchived);
+            }
+
+            @Override
+            protected void done() {
+                btn.setEnabled(true);
+                try {
+                    task = get();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                    dispose();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to update archive state", ex);
                 }
             }
         }.execute();

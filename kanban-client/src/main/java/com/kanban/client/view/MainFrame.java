@@ -26,7 +26,6 @@ import com.kanban.common.dto.DuplicateProjectRequest;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.RefreshTokenRequest;
-import com.kanban.common.dto.SyncResultDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.WorkspaceDto;
 
@@ -112,10 +111,12 @@ public class MainFrame extends JFrame {
     private final JLabel statusLabel = new JLabel(" ");
 
     private final JButton newOrgButton = new JButton("+ Org");
+    private final JButton orgAdminButton = new JButton("Org Admin");
     private final JButton newWorkspaceButton = new JButton("+ Workspace");
     private final JButton newProjectButton = new JButton("+ New Project");
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
+    private final JButton labelsButton = new JButton("Labels");
     private final JButton workflowsButton = new JButton("Workflows");
     private final JButton automationsButton = new JButton("Automations");
     private final JButton acceptInviteButton = new JButton("Join via Invite");
@@ -320,9 +321,10 @@ public class MainFrame extends JFrame {
         orgCombo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
         orgCombo.setAlignmentX(LEFT_ALIGNMENT);
 
-        JPanel orgActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+        JPanel orgActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
         orgActions.setAlignmentX(LEFT_ALIGNMENT);
         orgActions.add(newOrgButton);
+        orgActions.add(orgAdminButton);
 
         JLabel wsHeader = new JLabel("Workspace");
         wsHeader.setFont(wsHeader.getFont().deriveFont(Font.BOLD));
@@ -361,6 +363,7 @@ public class MainFrame extends JFrame {
         toolbar.add(newProjectButton);
         toolbar.add(duplicateProjectButton);
         toolbar.add(toggleArchiveButton);
+        toolbar.add(labelsButton);
         toolbar.add(workflowsButton);
         toolbar.add(automationsButton);
 
@@ -442,6 +445,8 @@ public class MainFrame extends JFrame {
         analyticsTabButton.addActionListener(e -> switchViewCard(CARD_ANALYTICS));
         notificationsButton.addActionListener(e -> openNotificationsDialog());
         profileButton.addActionListener(e -> openProfileDialog());
+        orgAdminButton.addActionListener(e -> openOrgAdminDialog());
+        labelsButton.addActionListener(e -> openLabelsDialog());
         workflowsButton.addActionListener(e -> openWorkflowBuilderDialog());
         automationsButton.addActionListener(e -> openAutomationDialog());
         undoButton.addActionListener(e -> executeUndo());
@@ -759,6 +764,40 @@ public class MainFrame extends JFrame {
         );
         dialog.setVisible(true);
         boardViewPanel.reload();
+    }
+
+    private void openOrgAdminDialog() {
+        OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
+        if (selected == null) {
+            showStatus("Select an organization first.", true);
+            return;
+        }
+        OrganizationAdminDialog dialog = new OrganizationAdminDialog(
+                this,
+                tenantApiClient,
+                session.accessToken(),
+                selected,
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+    }
+
+    private void openLabelsDialog() {
+        ProjectDto selected = projectList.getSelectedValue();
+        if (selected == null) {
+            showStatus("Select a project first.", true);
+            return;
+        }
+        LabelsDialog dialog = new LabelsDialog(
+                this,
+                tenantApiClient,
+                session.accessToken(),
+                selected,
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
     }
 
     private void loadAnalyticsForProject(ProjectDto project) {
