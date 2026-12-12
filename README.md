@@ -31,6 +31,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 13 | Deadline Scheduler, List/Timeline/Analytics/Notification Swing Views | Completed |
 | 14 | Calendar & Workload Views, TaskDetailDialog & Board Drag-and-Drop | Completed |
 | 15 | Saved Filters UI, STOMP Live Sync Client & `jpackage` Packaging | Completed |
+| 16 | Subtasks, Checklists, Multipart Attachments & Automation Rules UI | Completed |
 
 ## Quick Build & Run
 ```powershell

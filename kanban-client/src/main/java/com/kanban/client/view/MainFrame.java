@@ -116,6 +116,7 @@ public class MainFrame extends JFrame {
     private final JButton newProjectButton = new JButton("+ New Project");
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
+    private final JButton automationsButton = new JButton("Automations");
     private final JButton acceptInviteButton = new JButton("Join via Invite");
     private final JButton notificationsButton = new JButton("Notifications");
     private final JButton undoButton = new JButton("Undo");
@@ -356,6 +357,7 @@ public class MainFrame extends JFrame {
         toolbar.add(newProjectButton);
         toolbar.add(duplicateProjectButton);
         toolbar.add(toggleArchiveButton);
+        toolbar.add(automationsButton);
 
         header.add(projectsTitle, BorderLayout.WEST);
         header.add(toolbar, BorderLayout.EAST);
@@ -434,6 +436,7 @@ public class MainFrame extends JFrame {
         workloadTabButton.addActionListener(e -> switchViewCard(CARD_WORKLOAD));
         analyticsTabButton.addActionListener(e -> switchViewCard(CARD_ANALYTICS));
         notificationsButton.addActionListener(e -> openNotificationsDialog());
+        automationsButton.addActionListener(e -> openAutomationDialog());
         undoButton.addActionListener(e -> executeUndo());
         redoButton.addActionListener(e -> executeRedo());
         syncButton.addActionListener(e -> flushOfflineQueue());
@@ -695,6 +698,22 @@ public class MainFrame extends JFrame {
                 session.accessToken(),
                 task,
                 this::reloadActiveProjectViews,
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+    }
+
+    private void openAutomationDialog() {
+        ProjectDto selected = projectList.getSelectedValue();
+        if (selected == null) {
+            showStatus("Select a project first.", true);
+            return;
+        }
+        AutomationDialog dialog = new AutomationDialog(
+                this,
+                collaborationApiClient,
+                session.accessToken(),
+                selected,
                 err -> showStatus(err, true)
         );
         dialog.setVisible(true);

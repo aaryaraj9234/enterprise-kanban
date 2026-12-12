@@ -4,13 +4,16 @@ import com.kanban.common.dto.ApiError;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -70,6 +73,57 @@ final class JsonHttpExecutor {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new AuthApiClient.ApiException(0, null, "Request interrupted while contacting server", ex);
+        } catch (IOException ex) {
+            throw new AuthApiClient.ApiException(0, null,
+                    "Unable to reach server at " + baseUrl + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    <T> T sendMultipartFile(
+            String path,
+            String fieldName,
+            String filename,
+            String contentType,
+            byte[] fileBytes,
+            String accessToken,
+            Class<T> responseType
+    ) {
+        String boundary = "----KanbanBoundary" + UUID.randomUUID().toString().replace("-", "");
+        String safeName = (filename == null ? "upload.bin" : filename).replace("\"", "_").replace("\r", "").replace("\n", "");
+        String resolvedContentType = (contentType == null || contentType.isBlank())
+                ? "application/octet-stream"
+                : contentType;
+
+        try {
+            ByteArrayOutputStream payload = new ByteArrayOutputStream();
+            String preamble = "--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"" + fieldName + "\"; filename=\"" + safeName + "\"\r\n"
+                    + "Content-Type: " + resolvedContentType + "\r\n\r\n";
+            payload.write(preamble.getBytes(StandardCharsets.UTF_8));
+            payload.write(fileBytes);
+            payload.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + path))
+                    .timeout(requestTimeout)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(payload.toByteArray()));
+            if (accessToken != null && !accessToken.isBlank()) {
+                builder.header("Authorization", "Bearer " + accessToken.trim());
+            }
+
+            HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            int status = response.statusCode();
+            if (status >= 200 && status < 300) {
+                return objectMapper.readValue(response.body(), responseType);
+            }
+            throw buildApiException(status, response.body());
+        } catch (AuthApiClient.ApiException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AuthApiClient.ApiException(0, null, "Request interrupted while uploading file", ex);
         } catch (IOException ex) {
             throw new AuthApiClient.ApiException(0, null,
                     "Unable to reach server at " + baseUrl + ": " + ex.getMessage(), ex);

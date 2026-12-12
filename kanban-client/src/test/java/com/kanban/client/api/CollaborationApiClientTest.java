@@ -1,11 +1,17 @@
 package com.kanban.client.api;
 
+import com.kanban.common.dto.AttachmentDto;
+import com.kanban.common.dto.AutomationRuleDto;
 import com.kanban.common.dto.CommentDto;
+import com.kanban.common.dto.CreateAutomationRuleRequest;
 import com.kanban.common.dto.CreateCommentRequest;
 import com.kanban.common.dto.CreateDependencyRequest;
+import com.kanban.common.dto.CreateSubtaskRequest;
 import com.kanban.common.dto.ManualTimeEntryRequest;
+import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
 import com.kanban.common.dto.TimeEntryDto;
+import com.kanban.common.enums.AutomationTriggerType;
 import com.kanban.common.enums.DependencyType;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -94,5 +100,49 @@ class CollaborationApiClientTest {
         List<HttpRequest> sent = captor.getAllValues();
         assertTrue(sent.get(0).uri().toString().endsWith("/api/v1/tasks/5/timer/start"));
         assertTrue(sent.get(1).uri().toString().endsWith("/api/v1/tasks/5/time-entries"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void managesSubtasksMultipartAttachmentsAndAutomations() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> subtaskResp = mock(HttpResponse.class);
+        HttpResponse<String> uploadResp = mock(HttpResponse.class);
+        HttpResponse<String> ruleResp = mock(HttpResponse.class);
+
+        SubtaskDto subtask = new SubtaskDto(3L, 5L, "Write unit test", null, null, null, false, 0, 0L);
+        AttachmentDto attachment = new AttachmentDto(
+                8L, 5L, 2L, "dev", "spec.txt", "text/plain", 11L, "abc123", Instant.now());
+        AutomationRuleDto rule = new AutomationRuleDto(
+                12L, 9L, "Auto-label urgent", AutomationTriggerType.TASK_CREATED,
+                "{}", "{\"priority\":\"CRITICAL\"}", "{\"addLabel\":\"urgent\"}", true, 2L, 0L,
+                Instant.now(), Instant.now()
+        );
+
+        when(subtaskResp.statusCode()).thenReturn(201);
+        when(subtaskResp.body()).thenReturn(objectMapper.writeValueAsString(subtask));
+        when(uploadResp.statusCode()).thenReturn(201);
+        when(uploadResp.body()).thenReturn(objectMapper.writeValueAsString(attachment));
+        when(ruleResp.statusCode()).thenReturn(201);
+        when(ruleResp.body()).thenReturn(objectMapper.writeValueAsString(rule));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(subtaskResp, uploadResp, ruleResp);
+
+        CollaborationApiClient client = new CollaborationApiClient(
+                "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        SubtaskDto createdSub = client.createSubtask("jwt", 5L, new CreateSubtaskRequest("Write unit test", null, null));
+        AttachmentDto uploaded = client.uploadAttachment("jwt", 5L, "spec.txt", "text/plain", "hello world".getBytes());
+        AutomationRuleDto createdRule = client.createAutomationRule("jwt", 9L, new CreateAutomationRuleRequest(
+                "Auto-label urgent", AutomationTriggerType.TASK_CREATED, "{}",
+                "{\"priority\":\"CRITICAL\"}", "{\"addLabel\":\"urgent\"}", true));
+
+        assertEquals(3L, createdSub.id());
+        assertEquals("spec.txt", uploaded.originalFilename());
+        assertEquals(12L, createdRule.id());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, org.mockito.Mockito.times(3)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertTrue(captor.getAllValues().get(1).headers().firstValue("Content-Type")
+                .orElse("").startsWith("multipart/form-data; boundary="));
     }
 }

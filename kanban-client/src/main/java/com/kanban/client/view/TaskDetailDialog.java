@@ -2,23 +2,33 @@ package com.kanban.client.view;
 
 import com.kanban.client.api.CollaborationApiClient;
 import com.kanban.client.api.TaskApiClient;
+import com.kanban.common.dto.AttachmentDto;
+import com.kanban.common.dto.ChecklistDto;
+import com.kanban.common.dto.ChecklistItemDto;
 import com.kanban.common.dto.CommentDto;
+import com.kanban.common.dto.CreateChecklistItemRequest;
+import com.kanban.common.dto.CreateChecklistRequest;
 import com.kanban.common.dto.CreateCommentRequest;
 import com.kanban.common.dto.CreateDependencyRequest;
+import com.kanban.common.dto.CreateSubtaskRequest;
 import com.kanban.common.dto.ManualTimeEntryRequest;
+import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.TimeEntryDto;
+import com.kanban.common.dto.UpdateSubtaskRequest;
 import com.kanban.common.dto.UpdateTaskRequest;
 import com.kanban.common.enums.DependencyType;
 import com.kanban.common.enums.TaskPriority;
 import com.kanban.common.enums.TaskType;
 
 import javax.swing.BorderFactory;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
@@ -28,13 +38,16 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.File;
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -81,6 +94,28 @@ public class TaskDetailDialog extends JDialog {
     private final JTextField manualNoteField = new JTextField(18);
     private final JButton logManualButton = new JButton("Log Manual");
 
+    private final DefaultListModel<SubtaskDto> subtaskListModel = new DefaultListModel<>();
+    private final JList<SubtaskDto> subtaskList = new JList<>(subtaskListModel);
+    private final JTextField newSubtaskField = new JTextField(22);
+    private final JButton addSubtaskButton = new JButton("Add Subtask");
+    private final JButton toggleSubtaskButton = new JButton("Toggle Complete");
+    private final JButton deleteSubtaskButton = new JButton("Delete");
+
+    private final JComboBox<ChecklistDto> checklistCombo = new JComboBox<>();
+    private final DefaultListModel<ChecklistItemDto> checklistItemModel = new DefaultListModel<>();
+    private final JList<ChecklistItemDto> checklistItemList = new JList<>(checklistItemModel);
+    private final JTextField newChecklistField = new JTextField(14);
+    private final JButton createChecklistButton = new JButton("+ Checklist");
+    private final JTextField newChecklistItemField = new JTextField(18);
+    private final JButton addChecklistItemButton = new JButton("Add Item");
+    private final JButton toggleChecklistItemButton = new JButton("Toggle Item");
+
+    private final DefaultListModel<AttachmentDto> attachmentListModel = new DefaultListModel<>();
+    private final JList<AttachmentDto> attachmentList = new JList<>(attachmentListModel);
+    private final JButton uploadAttachmentButton = new JButton("Upload File");
+    private final JButton downloadAttachmentButton = new JButton("Download");
+    private final JButton deleteAttachmentButton = new JButton("Delete");
+
     public TaskDetailDialog(
             Frame owner,
             TaskApiClient taskApiClient,
@@ -109,8 +144,11 @@ public class TaskDetailDialog extends JDialog {
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Details", buildDetailsTab());
+        tabs.addTab("Subtasks", buildSubtasksTab());
+        tabs.addTab("Checklists", buildChecklistsTab());
         tabs.addTab("Comments", buildCommentsTab());
         tabs.addTab("Dependencies", buildDependenciesTab());
+        tabs.addTab("Attachments", buildAttachmentsTab());
         tabs.addTab("Time Tracking", buildTimeTrackingTab());
 
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
@@ -124,8 +162,11 @@ public class TaskDetailDialog extends JDialog {
         setContentPane(root);
 
         populateDetailFields();
+        loadSubtasks();
+        loadChecklists();
         loadComments();
         loadDependencies();
+        loadAttachments();
         loadTimeEntries();
     }
 
@@ -525,6 +566,487 @@ public class TaskDetailDialog extends JDialog {
                     }
                 } catch (Exception ex) {
                     handleWorkerError("Failed to log manual time", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private JPanel buildSubtasksTab() {
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+
+        subtaskList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof SubtaskDto sub) {
+                    setText((sub.completed() ? "[DONE] " : "[TODO] ") + sub.title());
+                }
+                return this;
+            }
+        });
+
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        controls.add(newSubtaskField);
+        controls.add(addSubtaskButton);
+        controls.add(toggleSubtaskButton);
+        controls.add(deleteSubtaskButton);
+
+        panel.add(new JScrollPane(subtaskList), BorderLayout.CENTER);
+        panel.add(controls, BorderLayout.SOUTH);
+
+        addSubtaskButton.addActionListener(e -> createSubtask());
+        toggleSubtaskButton.addActionListener(e -> toggleSelectedSubtask());
+        deleteSubtaskButton.addActionListener(e -> deleteSelectedSubtask());
+        return panel;
+    }
+
+    private JPanel buildChecklistsTab() {
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+
+        checklistCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof ChecklistDto c) {
+                    setText(c.title() + " (" + c.items().size() + ")");
+                }
+                return this;
+            }
+        });
+        checklistItemList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof ChecklistItemDto item) {
+                    setText((item.completed() ? "[x] " : "[ ] ") + item.content());
+                }
+                return this;
+            }
+        });
+
+        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        top.add(new JLabel("Checklist:"));
+        top.add(checklistCombo);
+        top.add(newChecklistField);
+        top.add(createChecklistButton);
+
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        bottom.add(newChecklistItemField);
+        bottom.add(addChecklistItemButton);
+        bottom.add(toggleChecklistItemButton);
+
+        panel.add(top, BorderLayout.NORTH);
+        panel.add(new JScrollPane(checklistItemList), BorderLayout.CENTER);
+        panel.add(bottom, BorderLayout.SOUTH);
+
+        checklistCombo.addActionListener(e -> renderSelectedChecklistItems());
+        createChecklistButton.addActionListener(e -> createChecklist());
+        addChecklistItemButton.addActionListener(e -> addChecklistItem());
+        toggleChecklistItemButton.addActionListener(e -> toggleSelectedChecklistItem());
+        return panel;
+    }
+
+    private JPanel buildAttachmentsTab() {
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+
+        attachmentList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof AttachmentDto a) {
+                    setText(a.originalFilename() + " (" + a.sizeBytes() + " bytes, @" + a.uploadedByUsername() + ")");
+                }
+                return this;
+            }
+        });
+
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        controls.add(uploadAttachmentButton);
+        controls.add(downloadAttachmentButton);
+        controls.add(deleteAttachmentButton);
+
+        panel.add(new JScrollPane(attachmentList), BorderLayout.CENTER);
+        panel.add(controls, BorderLayout.SOUTH);
+
+        uploadAttachmentButton.addActionListener(e -> uploadAttachment());
+        downloadAttachmentButton.addActionListener(e -> downloadSelectedAttachment());
+        deleteAttachmentButton.addActionListener(e -> deleteSelectedAttachment());
+        return panel;
+    }
+
+    private void loadSubtasks() {
+        new SwingWorker<List<SubtaskDto>, Void>() {
+            @Override
+            protected List<SubtaskDto> doInBackground() {
+                return collaborationApiClient.listSubtasks(accessToken, task.id());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    subtaskListModel.clear();
+                    for (SubtaskDto sub : get()) {
+                        subtaskListModel.addElement(sub);
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to load subtasks", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void createSubtask() {
+        String title = newSubtaskField.getText() == null ? "" : newSubtaskField.getText().trim();
+        if (title.isEmpty()) {
+            onError.accept("Enter a subtask title.");
+            return;
+        }
+        addSubtaskButton.setEnabled(false);
+        new SwingWorker<SubtaskDto, Void>() {
+            @Override
+            protected SubtaskDto doInBackground() {
+                return collaborationApiClient.createSubtask(
+                        accessToken, task.id(), new CreateSubtaskRequest(title, null, null));
+            }
+
+            @Override
+            protected void done() {
+                addSubtaskButton.setEnabled(true);
+                try {
+                    get();
+                    newSubtaskField.setText("");
+                    loadSubtasks();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to create subtask", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void toggleSelectedSubtask() {
+        SubtaskDto selected = subtaskList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select a subtask first.");
+            return;
+        }
+        toggleSubtaskButton.setEnabled(false);
+        new SwingWorker<SubtaskDto, Void>() {
+            @Override
+            protected SubtaskDto doInBackground() {
+                return collaborationApiClient.updateSubtask(
+                        accessToken,
+                        task.id(),
+                        selected.id(),
+                        new UpdateSubtaskRequest(
+                                selected.title(),
+                                selected.assigneeId(),
+                                selected.dueDate(),
+                                !selected.completed(),
+                                selected.version()
+                        )
+                );
+            }
+
+            @Override
+            protected void done() {
+                toggleSubtaskButton.setEnabled(true);
+                try {
+                    get();
+                    loadSubtasks();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to update subtask", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void deleteSelectedSubtask() {
+        SubtaskDto selected = subtaskList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select a subtask first.");
+            return;
+        }
+        deleteSubtaskButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                collaborationApiClient.deleteSubtask(accessToken, task.id(), selected.id());
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                deleteSubtaskButton.setEnabled(true);
+                try {
+                    get();
+                    loadSubtasks();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to delete subtask", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void loadChecklists() {
+        new SwingWorker<List<ChecklistDto>, Void>() {
+            @Override
+            protected List<ChecklistDto> doInBackground() {
+                return collaborationApiClient.listChecklists(accessToken, task.id());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ChecklistDto prev = (ChecklistDto) checklistCombo.getSelectedItem();
+                    Long preferredId = prev != null ? prev.id() : null;
+                    checklistCombo.removeAllItems();
+                    List<ChecklistDto> list = get();
+                    for (ChecklistDto c : list) {
+                        checklistCombo.addItem(c);
+                    }
+                    if (preferredId != null) {
+                        for (int i = 0; i < list.size(); i++) {
+                            if (list.get(i).id().equals(preferredId)) {
+                                checklistCombo.setSelectedIndex(i);
+                                break;
+                            }
+                        }
+                    }
+                    renderSelectedChecklistItems();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to load checklists", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void renderSelectedChecklistItems() {
+        checklistItemModel.clear();
+        ChecklistDto selected = (ChecklistDto) checklistCombo.getSelectedItem();
+        if (selected != null && selected.items() != null) {
+            for (ChecklistItemDto item : selected.items()) {
+                checklistItemModel.addElement(item);
+            }
+        }
+    }
+
+    private void createChecklist() {
+        String title = newChecklistField.getText() == null ? "" : newChecklistField.getText().trim();
+        if (title.isEmpty()) {
+            onError.accept("Enter a checklist title.");
+            return;
+        }
+        createChecklistButton.setEnabled(false);
+        new SwingWorker<ChecklistDto, Void>() {
+            @Override
+            protected ChecklistDto doInBackground() {
+                return collaborationApiClient.createChecklist(
+                        accessToken, task.id(), new CreateChecklistRequest(title));
+            }
+
+            @Override
+            protected void done() {
+                createChecklistButton.setEnabled(true);
+                try {
+                    get();
+                    newChecklistField.setText("");
+                    loadChecklists();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to create checklist", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void addChecklistItem() {
+        ChecklistDto selected = (ChecklistDto) checklistCombo.getSelectedItem();
+        if (selected == null) {
+            onError.accept("Create or select a checklist first.");
+            return;
+        }
+        String content = newChecklistItemField.getText() == null ? "" : newChecklistItemField.getText().trim();
+        if (content.isEmpty()) {
+            onError.accept("Enter checklist item text.");
+            return;
+        }
+        addChecklistItemButton.setEnabled(false);
+        new SwingWorker<ChecklistItemDto, Void>() {
+            @Override
+            protected ChecklistItemDto doInBackground() {
+                return collaborationApiClient.addChecklistItem(
+                        accessToken, task.id(), selected.id(), new CreateChecklistItemRequest(content));
+            }
+
+            @Override
+            protected void done() {
+                addChecklistItemButton.setEnabled(true);
+                try {
+                    get();
+                    newChecklistItemField.setText("");
+                    loadChecklists();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to add checklist item", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void toggleSelectedChecklistItem() {
+        ChecklistDto checklist = (ChecklistDto) checklistCombo.getSelectedItem();
+        ChecklistItemDto item = checklistItemList.getSelectedValue();
+        if (checklist == null || item == null) {
+            onError.accept("Select a checklist item first.");
+            return;
+        }
+        toggleChecklistItemButton.setEnabled(false);
+        new SwingWorker<ChecklistItemDto, Void>() {
+            @Override
+            protected ChecklistItemDto doInBackground() {
+                return collaborationApiClient.setChecklistItemCompleted(
+                        accessToken, task.id(), checklist.id(), item.id(), !item.completed());
+            }
+
+            @Override
+            protected void done() {
+                toggleChecklistItemButton.setEnabled(true);
+                try {
+                    get();
+                    loadChecklists();
+                    if (onTaskChanged != null) {
+                        onTaskChanged.run();
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to update checklist item", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void loadAttachments() {
+        new SwingWorker<List<AttachmentDto>, Void>() {
+            @Override
+            protected List<AttachmentDto> doInBackground() {
+                return collaborationApiClient.listAttachments(accessToken, task.id());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    attachmentListModel.clear();
+                    for (AttachmentDto a : get()) {
+                        attachmentListModel.addElement(a);
+                    }
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to load attachments", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void uploadAttachment() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Select Attachment to Upload");
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        uploadAttachmentButton.setEnabled(false);
+        new SwingWorker<AttachmentDto, Void>() {
+            @Override
+            protected AttachmentDto doInBackground() throws Exception {
+                byte[] bytes = Files.readAllBytes(file.toPath());
+                String probed = Files.probeContentType(file.toPath());
+                return collaborationApiClient.uploadAttachment(
+                        accessToken, task.id(), file.getName(), probed, bytes);
+            }
+
+            @Override
+            protected void done() {
+                uploadAttachmentButton.setEnabled(true);
+                try {
+                    get();
+                    loadAttachments();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to upload attachment", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void downloadSelectedAttachment() {
+        AttachmentDto selected = attachmentList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select an attachment to download.");
+            return;
+        }
+        JFileChooser chooser = new JFileChooser();
+        chooser.setSelectedFile(new File(selected.originalFilename()));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File target = chooser.getSelectedFile();
+        downloadAttachmentButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                byte[] bytes = collaborationApiClient.downloadAttachment(accessToken, selected.id());
+                Files.write(target.toPath(), bytes);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                downloadAttachmentButton.setEnabled(true);
+                try {
+                    get();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to download attachment", ex);
+                }
+            }
+        }.execute();
+    }
+
+    private void deleteSelectedAttachment() {
+        AttachmentDto selected = attachmentList.getSelectedValue();
+        if (selected == null) {
+            onError.accept("Select an attachment to delete.");
+            return;
+        }
+        deleteAttachmentButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                collaborationApiClient.deleteAttachment(accessToken, selected.id());
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                deleteAttachmentButton.setEnabled(true);
+                try {
+                    get();
+                    loadAttachments();
+                } catch (Exception ex) {
+                    handleWorkerError("Failed to delete attachment", ex);
                 }
             }
         }.execute();
