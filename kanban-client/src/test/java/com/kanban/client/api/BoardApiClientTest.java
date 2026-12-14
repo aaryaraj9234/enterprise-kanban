@@ -94,7 +94,8 @@ class BoardApiClientTest {
 
         WorkflowStatusDto status = new WorkflowStatusDto(11L, 4L, "QA", "QA Review",
                 WorkflowStatusCategory.IN_PROGRESS, "#8B5CF6", 2, false);
-        WorkflowTransitionDto transition = new WorkflowTransitionDto(21L, 4L, 10L, "DEV", 11L, "QA", false, null);
+        WorkflowTransitionDto transition = new WorkflowTransitionDto(
+                21L, 4L, 10L, "DEV", 11L, "QA", true, "REQUIRE_ASSIGNEE, REQUIRE_DUE_DATE");
 
         when(statusResp.statusCode()).thenReturn(201);
         when(statusResp.body()).thenReturn(objectMapper.writeValueAsString(status));
@@ -107,10 +108,11 @@ class BoardApiClientTest {
         WorkflowStatusDto createdStatus = client.addWorkflowStatus("jwt", 4L,
                 new CreateWorkflowStatusRequest("QA", "QA Review", WorkflowStatusCategory.IN_PROGRESS, "#8B5CF6", 2, false));
         WorkflowTransitionDto createdTrans = client.addWorkflowTransition("jwt", 4L,
-                new CreateWorkflowTransitionRequest(10L, 11L, false, null));
+                new CreateWorkflowTransitionRequest(10L, 11L, true, "REQUIRE_ASSIGNEE, REQUIRE_DUE_DATE"));
 
         assertEquals("QA", createdStatus.code());
         assertEquals(21L, createdTrans.id());
+        assertEquals("REQUIRE_ASSIGNEE, REQUIRE_DUE_DATE", createdTrans.conditionExpr());
     }
 
     @Test

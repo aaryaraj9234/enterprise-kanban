@@ -63,6 +63,9 @@ public class WorkflowBuilderDialog extends JDialog {
     private final JComboBox<WorkflowStatusDto> fromStatusCombo = new JComboBox<>();
     private final JComboBox<WorkflowStatusDto> toStatusCombo = new JComboBox<>();
     private final JCheckBox approvalCheck = new JCheckBox("Requires Approval");
+    private final JCheckBox requireAssigneeCheck = new JCheckBox("Require Assignee");
+    private final JCheckBox requireDueDateCheck = new JCheckBox("Require Due Date");
+    private final JCheckBox requireDescriptionCheck = new JCheckBox("Require Description");
     private final JButton addTransitionButton = new JButton("Add Transition");
     private final JButton deleteTransitionButton = new JButton("Delete Transition");
 
@@ -148,8 +151,15 @@ public class WorkflowBuilderDialog extends JDialog {
                     JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
                 if (value instanceof WorkflowTransitionDto t) {
-                    setText(t.fromStatusCode() + " -> " + t.toStatusCode()
-                            + (t.requiresApproval() ? " [APPROVAL]" : ""));
+                    StringBuilder sb = new StringBuilder();
+                    sb.append(t.fromStatusCode()).append(" -> ").append(t.toStatusCode());
+                    if (t.requiresApproval()) {
+                        sb.append(" [APPROVAL]");
+                    }
+                    if (t.conditionExpr() != null && !t.conditionExpr().isBlank()) {
+                        sb.append(" [").append(t.conditionExpr()).append("]");
+                    }
+                    setText(sb.toString());
                 }
                 return this;
             }
@@ -198,12 +208,17 @@ public class WorkflowBuilderDialog extends JDialog {
         row1.add(new JLabel("To:"));
         row1.add(toStatusCombo);
         JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        row2.add(approvalCheck);
-        row2.add(addTransitionButton);
-        row2.add(deleteTransitionButton);
+        row2.add(requireAssigneeCheck);
+        row2.add(requireDueDateCheck);
+        row2.add(requireDescriptionCheck);
+        JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        row3.add(approvalCheck);
+        row3.add(addTransitionButton);
+        row3.add(deleteTransitionButton);
 
         form.add(row1, BorderLayout.NORTH);
-        form.add(row2, BorderLayout.SOUTH);
+        form.add(row2, BorderLayout.CENTER);
+        form.add(row3, BorderLayout.SOUTH);
         panel.add(form, BorderLayout.SOUTH);
         return panel;
     }
@@ -388,23 +403,43 @@ public class WorkflowBuilderDialog extends JDialog {
             onError.accept("Select workflow, From status, and To status.");
             return;
         }
+        String conditionExpr = buildConditionExpression();
         new SwingWorker<WorkflowTransitionDto, Void>() {
             @Override
             protected WorkflowTransitionDto doInBackground() {
                 return boardApiClient.addWorkflowTransition(accessToken, wf.id(),
-                        new CreateWorkflowTransitionRequest(from.id(), to.id(), approvalCheck.isSelected(), null));
+                        new CreateWorkflowTransitionRequest(
+                                from.id(), to.id(), approvalCheck.isSelected(), conditionExpr));
             }
 
             @Override
             protected void done() {
                 try {
                     get();
+                    approvalCheck.setSelected(false);
+                    requireAssigneeCheck.setSelected(false);
+                    requireDueDateCheck.setSelected(false);
+                    requireDescriptionCheck.setSelected(false);
                     loadWorkflows(wf.id());
                 } catch (Exception ex) {
                     handleError("Failed to add transition", ex);
                 }
             }
         }.execute();
+    }
+
+    private String buildConditionExpression() {
+        List<String> tokens = new java.util.ArrayList<>();
+        if (requireAssigneeCheck.isSelected()) {
+            tokens.add("REQUIRE_ASSIGNEE");
+        }
+        if (requireDueDateCheck.isSelected()) {
+            tokens.add("REQUIRE_DUE_DATE");
+        }
+        if (requireDescriptionCheck.isSelected()) {
+            tokens.add("REQUIRE_DESCRIPTION");
+        }
+        return tokens.isEmpty() ? null : String.join(", ", tokens);
     }
 
     private void deleteSelectedTransition() {
