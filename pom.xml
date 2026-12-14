@@ -17,12 +17,11 @@
     <packaging>pom</packaging>
 
     <name>Enterprise Kanban Platform</name>
-    <description>Enterprise Kanban - Advanced Project Management and Collaboration Platform (Java 21 + Swing + Spring Boot + MySQL + SQLite)</description>
+    <description>Enterprise Kanban - Web Project Management and Collaboration Platform (Java 21 + Spring Boot 3 + MySQL + Web UI)</description>
 
     <modules>
         <module>kanban-common</module>
         <module>kanban-server</module>
-        <module>kanban-client</module>
     </modules>
 
     <properties>
@@ -30,8 +29,6 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <flatlaf.version>3.5.4</flatlaf.version>
-        <jfreechart.version>1.5.5</jfreechart.version>
         <pdfbox.version>3.0.4</pdfbox.version>
         <commons-csv.version>1.13.0</commons-csv.version>
         <jjwt.version>0.12.6</jjwt.version>
@@ -43,16 +40,6 @@
                 <groupId>com.kanban</groupId>
                 <artifactId>kanban-common</artifactId>
                 <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.formdev</groupId>
-                <artifactId>flatlaf</artifactId>
-                <version>${flatlaf.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.jfree</groupId>
-                <artifactId>jfreechart</artifactId>
-                <version>${jfreechart.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.pdfbox</groupId>
