@@ -48,6 +48,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 30 | Gantt Dependency Arrows, Milestone Diamonds & Click-to-Inspect | Completed |
 | 31 | Workflow Transition Condition Builder & Rule Visibility | Completed |
 | 32 | Guided Automation Rule Presets, JSON Validation & Rule Inspector | Completed |
+| 33 | Complete Offline SQLite Read Fallback (Workspaces, Projects & Boards) | Completed |
 
 ## Quick Build & Run
 ```powershell

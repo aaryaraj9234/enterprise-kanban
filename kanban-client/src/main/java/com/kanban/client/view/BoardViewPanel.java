@@ -203,12 +203,20 @@ public class BoardViewPanel extends JPanel {
     private void loadBoards(Long projectId, Long preferredBoardId) {
         runAsync(
                 () -> {
-                    List<BoardDto> boards = boardApiClient.listBoards(
-                            accessToken, projectId, showArchivedBoardsCheck.isSelected());
-                    if (cacheService != null) {
-                        boards.forEach(cacheService::cacheBoard);
+                    boolean includeArchived = showArchivedBoardsCheck.isSelected();
+                    try {
+                        List<BoardDto> boards = boardApiClient.listBoards(
+                                accessToken, projectId, includeArchived);
+                        if (cacheService != null) {
+                            boards.forEach(cacheService::cacheBoard);
+                        }
+                        return boards;
+                    } catch (AuthApiClient.ApiException ex) {
+                        if (ex.statusCode() == 0 && cacheService != null) {
+                            return cacheService.listCachedBoards(projectId, includeArchived);
+                        }
+                        throw ex;
                     }
-                    return boards;
                 },
                 boards -> {
                     suppressingEvents = true;

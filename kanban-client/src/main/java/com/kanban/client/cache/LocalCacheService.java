@@ -13,6 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +24,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -181,6 +183,88 @@ public class LocalCacheService {
             conn.commit();
         } catch (SQLException ex) {
             throw new IllegalStateException("Failed to cache board tasks", ex);
+        }
+    }
+
+    public List<WorkspaceDto> listCachedWorkspaces(Long orgId) {
+        String sql = "SELECT id, organization_id, name, description, archived, synced_at " +
+                "FROM cached_workspaces WHERE organization_id = ? AND archived = 0 ORDER BY name ASC";
+        List<WorkspaceDto> list = new ArrayList<>();
+        try (Connection conn = openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, orgId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Instant ts = Instant.parse(rs.getString(6));
+                    list.add(new WorkspaceDto(
+                            rs.getLong(1), rs.getLong(2), rs.getString(3), null,
+                            rs.getString(4), rs.getInt(5) == 1, 0L, ts, ts));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read cached workspaces", ex);
+        }
+    }
+
+    public List<ProjectDto> listCachedProjects(Long workspaceId, boolean includeArchived) {
+        String sql = "SELECT id, workspace_id, project_key, name, description, due_date, progress_percent, archived, synced_at " +
+                "FROM cached_projects WHERE workspace_id = ?"
+                + (includeArchived ? "" : " AND archived = 0") + " ORDER BY name ASC";
+        List<ProjectDto> list = new ArrayList<>();
+        try (Connection conn = openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, workspaceId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String dueStr = rs.getString(6);
+                    LocalDate due = dueStr != null && !dueStr.isBlank() ? LocalDate.parse(dueStr) : null;
+                    Instant ts = Instant.parse(rs.getString(9));
+                    list.add(new ProjectDto(
+                            rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                            rs.getString(5), null, null, null, null, due,
+                            BigDecimal.valueOf(rs.getDouble(7)), false, rs.getInt(8) == 1, 0L, ts, ts));
+                }
+            }
+            return list;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read cached projects", ex);
+        }
+    }
+
+    public List<BoardDto> listCachedBoards(Long projectId, boolean includeArchived) {
+        String boardSql = "SELECT id, project_id, workflow_id, name, archived, synced_at " +
+                "FROM cached_boards WHERE project_id = ?"
+                + (includeArchived ? "" : " AND archived = 0") + " ORDER BY name ASC";
+        String colSql = "SELECT id, board_id, status_id, name, sort_order, wip_limit " +
+                "FROM cached_columns WHERE board_id = ? ORDER BY sort_order ASC";
+        List<BoardDto> boards = new ArrayList<>();
+        try (Connection conn = openConnection(); PreparedStatement ps = conn.prepareStatement(boardSql)) {
+            ps.setLong(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long boardId = rs.getLong(1);
+                    Instant ts = Instant.parse(rs.getString(6));
+                    List<BoardColumnDto> cols = new ArrayList<>();
+                    try (PreparedStatement cps = conn.prepareStatement(colSql)) {
+                        cps.setLong(1, boardId);
+                        try (ResultSet crs = cps.executeQuery()) {
+                            while (crs.next()) {
+                                int rawWip = crs.getInt(6);
+                                Integer wip = crs.wasNull() ? null : rawWip;
+                                cols.add(new BoardColumnDto(
+                                        crs.getLong(1), crs.getLong(2), crs.getLong(3),
+                                        null, null, null, crs.getString(4),
+                                        crs.getInt(5), wip, 0L, 0L));
+                            }
+                        }
+                    }
+                    boards.add(new BoardDto(
+                            boardId, rs.getLong(2), rs.getLong(3), "Cached Workflow",
+                            rs.getString(4), false, rs.getInt(5) == 1, 0L, ts, ts, cols));
+                }
+            }
+            return boards;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Failed to read cached boards", ex);
         }
     }
 

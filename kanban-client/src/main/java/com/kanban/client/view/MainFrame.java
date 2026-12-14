@@ -573,7 +573,18 @@ public class MainFrame extends JFrame {
         }
         runAsync(
                 "Loading workspaces...",
-                () -> tenantApiClient.listWorkspaces(session.accessToken(), orgId),
+                () -> {
+                    try {
+                        List<WorkspaceDto> workspaces = tenantApiClient.listWorkspaces(session.accessToken(), orgId);
+                        workspaces.forEach(syncManager.cacheService()::cacheWorkspace);
+                        return workspaces;
+                    } catch (AuthApiClient.ApiException ex) {
+                        if (ex.statusCode() == 0) {
+                            return syncManager.cacheService().listCachedWorkspaces(orgId);
+                        }
+                        throw ex;
+                    }
+                },
                 workspaces -> {
                     suppressingComboEvents = true;
                     workspaceCombo.setModel(new DefaultComboBoxModel<>(workspaces.toArray(WorkspaceDto[]::new)));
@@ -595,10 +606,17 @@ public class MainFrame extends JFrame {
         runAsync(
                 "Loading projects...",
                 () -> {
-                    List<ProjectDto> projects = tenantApiClient.listProjects(
-                            session.accessToken(), workspaceId, includeArchived);
-                    projects.forEach(syncManager.cacheService()::cacheProject);
-                    return projects;
+                    try {
+                        List<ProjectDto> projects = tenantApiClient.listProjects(
+                                session.accessToken(), workspaceId, includeArchived);
+                        projects.forEach(syncManager.cacheService()::cacheProject);
+                        return projects;
+                    } catch (AuthApiClient.ApiException ex) {
+                        if (ex.statusCode() == 0) {
+                            return syncManager.cacheService().listCachedProjects(workspaceId, includeArchived);
+                        }
+                        throw ex;
+                    }
                 },
                 projects -> {
                     projectListModel.clear();

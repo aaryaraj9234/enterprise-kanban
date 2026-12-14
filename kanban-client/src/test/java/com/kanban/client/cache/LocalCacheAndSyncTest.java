@@ -57,6 +57,18 @@ class LocalCacheAndSyncTest {
         );
         cache.cacheBoardTasks(20L, List.of(task));
 
+        List<WorkspaceDto> cachedWs = cache.listCachedWorkspaces(1L);
+        assertEquals(1, cachedWs.size());
+        assertEquals("Core", cachedWs.get(0).name());
+
+        List<ProjectDto> cachedProj = cache.listCachedProjects(1L, false);
+        assertEquals(1, cachedProj.size());
+        assertEquals("KAN", cachedProj.get(0).projectKey());
+
+        List<BoardDto> cachedBoards = cache.listCachedBoards(10L, false);
+        assertEquals(1, cachedBoards.size());
+        assertEquals(1, cachedBoards.get(0).columns().size());
+
         List<TaskDto> cached = cache.listCachedBoardTasks(20L);
         assertEquals(1, cached.size());
         assertEquals("KAN-1", cached.get(0).taskKey());
