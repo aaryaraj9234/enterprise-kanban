@@ -2,7 +2,7 @@
 
 A desktop-first, client-server project management and collaboration platform built with **Java 21**, **Java Swing (FlatLaf + custom components)**, **Spring Boot 3**, **MySQL 8**, and **SQLite** (client offline cache & sync).
 
-## Modules (Planned)
+## Modules
 - `kanban-common` — Shared DTO records, domain enums, error payloads, and STOMP event envelopes
 - `kanban-server` — Spring Boot 3 REST & WebSocket server (JWT/Argon2id security, RBAC/ABAC, Flyway, MySQL 8, Workflow/Dependency/Automation/Analytics engines)
 - `kanban-client` — Java Swing desktop client (Kanban/List/Calendar/Gantt/Workload views, DnD, Command Undo/Redo, JFreeChart analytics, SQLite offline sync)

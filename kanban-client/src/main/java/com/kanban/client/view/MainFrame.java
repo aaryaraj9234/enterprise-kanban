@@ -548,9 +548,25 @@ public class MainFrame extends JFrame {
     }
 
     private void loadOrganizations(Long preferredOrgId) {
+        List<OrganizationDto> cachedOrgs = new ArrayList<>();
+        for (int i = 0; i < orgCombo.getItemCount(); i++) {
+            OrganizationDto existing = orgCombo.getItemAt(i);
+            if (existing != null) {
+                cachedOrgs.add(existing);
+            }
+        }
         runAsync(
                 "Loading organizations...",
-                () -> tenantApiClient.listOrganizations(session.accessToken()),
+                () -> {
+                    try {
+                        return tenantApiClient.listOrganizations(session.accessToken());
+                    } catch (AuthApiClient.ApiException ex) {
+                        if (ex.statusCode() == 0 && !cachedOrgs.isEmpty()) {
+                            return cachedOrgs;
+                        }
+                        throw ex;
+                    }
+                },
                 orgs -> {
                     suppressingComboEvents = true;
                     orgCombo.setModel(new DefaultComboBoxModel<>(orgs.toArray(OrganizationDto[]::new)));
@@ -1032,24 +1048,45 @@ public class MainFrame extends JFrame {
     }
 
     private void refreshHealthStatus() {
-        new SwingWorker<HealthStatusDto, Void>() {
+        new SwingWorker<HealthSyncResult, Void>() {
             @Override
-            protected HealthStatusDto doInBackground() {
-                return tenantApiClient.checkHealth();
+            protected HealthSyncResult doInBackground() {
+                HealthStatusDto health = tenantApiClient.checkHealth();
+                int synced = 0;
+                int conflicts = 0;
+                if (!syncManager.cacheService().listPendingMutations().isEmpty()) {
+                    var results = syncManager.flushPendingMutations(session.accessToken());
+                    for (var r : results) {
+                        if (r.status() == com.kanban.common.enums.SyncStatus.SYNCED) {
+                            synced++;
+                        } else {
+                            conflicts++;
+                        }
+                    }
+                }
+                return new HealthSyncResult(health, synced, conflicts);
             }
 
             @Override
             protected void done() {
                 try {
-                    HealthStatusDto health = get();
-                    connectionBadgeLabel.setText("ONLINE (" + health.status() + ")");
+                    HealthSyncResult res = get();
+                    connectionBadgeLabel.setText("ONLINE (" + res.health().status() + ")");
                     connectionBadgeLabel.setForeground(new Color(22, 163, 74));
+                    if (res.synced() > 0 || res.conflicts() > 0) {
+                        reloadActiveProjectViews();
+                        showStatus("Auto-sync complete: " + res.synced() + " synced, "
+                                + res.conflicts() + " conflict(s).", res.conflicts() > 0);
+                    }
                 } catch (Exception ignored) {
                     connectionBadgeLabel.setText("OFFLINE (SQLite Cache)");
                     connectionBadgeLabel.setForeground(new Color(220, 38, 38));
                 }
             }
         }.execute();
+    }
+
+    private record HealthSyncResult(HealthStatusDto health, int synced, int conflicts) {
     }
 
     private void loadAnalyticsForProject(ProjectDto project) {
