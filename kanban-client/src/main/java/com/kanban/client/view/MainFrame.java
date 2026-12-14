@@ -226,9 +226,11 @@ public class MainFrame extends JFrame {
         this.listViewPanel.setOnTaskSelected(this::openTaskDetailDialog);
         this.timelineGanttPanel = new TimelineGanttPanel(
                 searchAndExportApiClient,
+                collaborationApiClient,
                 session.accessToken(),
                 err -> showStatus(err, true)
         );
+        this.timelineGanttPanel.setOnTaskSelected(this::openTaskDetailDialog);
         this.calendarViewPanel = new CalendarViewPanel(
                 searchAndExportApiClient,
                 session.accessToken(),

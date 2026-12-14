@@ -70,6 +70,11 @@ public class CollaborationApiClient {
         return http.send("GET", "/api/v1/tasks/" + taskId + "/dependencies", null, accessToken, new TypeReference<>() {});
     }
 
+    public List<TaskDependencyDto> listProjectDependencies(String accessToken, Long projectId) {
+        return http.send("GET", "/api/v1/projects/" + projectId + "/dependencies", null, accessToken,
+                new TypeReference<>() {});
+    }
+
     public TaskDependencyDto createDependency(String accessToken, CreateDependencyRequest request) {
         return http.send("POST", "/api/v1/dependencies", request, accessToken, TaskDependencyDto.class);
     }

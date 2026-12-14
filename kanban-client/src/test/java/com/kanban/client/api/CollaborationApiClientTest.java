@@ -168,4 +168,30 @@ class CollaborationApiClientTest {
 
         assertEquals("Hotfix release approved", actual.overrideReason());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listsProjectDependencies() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> response = mock(HttpResponse.class);
+
+        TaskDependencyDto dep = new TaskDependencyDto(
+                20L, 4L, "KAN-4", "Design API", false, 5L, "KAN-5", "Build Client",
+                DependencyType.FINISH_TO_START, true, null, null, null, Instant.now()
+        );
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn(objectMapper.writeValueAsString(List.of(dep)));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+        CollaborationApiClient client = new CollaborationApiClient(
+                "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        List<TaskDependencyDto> deps = client.listProjectDependencies("jwt", 9L);
+
+        assertEquals(1, deps.size());
+        assertEquals("KAN-4", deps.get(0).predecessorTaskKey());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertTrue(captor.getValue().uri().toString().endsWith("/api/v1/projects/9/dependencies"));
+    }
 }
