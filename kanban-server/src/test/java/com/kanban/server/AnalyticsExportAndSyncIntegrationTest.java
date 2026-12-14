@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -173,6 +175,26 @@ class AnalyticsExportAndSyncIntegrationTest {
         assertEquals(SyncStatus.SYNCED, results.get(1).status());
         assertEquals(SyncStatus.CONFLICT, results.get(2).status());
         assertEquals(results.get(0).currentVersion(), results.get(2).currentVersion());
+
+        // CSV Import creates tasks from uploaded file
+        String importCsvData = "Title,Description,Priority,Due Date,Estimated Hours\n"
+                + "Imported Alpha,From CSV,HIGH," + LocalDate.now().plusDays(5) + ",4.5\n"
+                + "Imported Beta,Second row,LOW,,1.0\n";
+        MockMultipartFile csvMultipart = new MockMultipartFile(
+                "file", "import.csv", "text/csv", importCsvData.getBytes(StandardCharsets.UTF_8));
+        MvcResult importRes = mockMvc.perform(multipart("/api/v1/projects/" + project.id()
+                        + "/boards/" + board.id() + "/import/csv")
+                        .file(csvMultipart)
+                        .header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isCreated())
+                .andReturn();
+        List<TaskDto> importedTasks = objectMapper.readValue(
+                importRes.getResponse().getContentAsString(),
+                new TypeReference<>() {}
+        );
+        assertEquals(2, importedTasks.size());
+        assertEquals("Imported Alpha", importedTasks.get(0).title());
+        assertEquals(TaskPriority.HIGH, importedTasks.get(0).priority());
     }
 
     private TaskDto move(String bearer, Long taskId, Long targetColId) throws Exception {

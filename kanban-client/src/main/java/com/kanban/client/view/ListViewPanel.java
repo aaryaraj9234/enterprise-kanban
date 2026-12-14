@@ -1,7 +1,9 @@
 package com.kanban.client.view;
 
+import com.kanban.client.api.BoardApiClient;
 import com.kanban.client.api.SearchAndExportApiClient;
 import com.kanban.client.api.TaskApiClient;
+import com.kanban.common.dto.BoardDto;
 import com.kanban.common.dto.BulkTaskActionRequest;
 import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
@@ -16,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -37,6 +40,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.file.Files;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,8 +62,10 @@ public class ListViewPanel extends JPanel {
     private final Consumer<String> onError;
 
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
-    private final JTextField searchField = new JTextField(16);
+    private final JTextField searchField = new JTextField(14);
     private final JComboBox<String> priorityCombo = new JComboBox<>();
+    private final JTextField dueBeforeField = new JTextField(9);
+    private final JCheckBox includeArchivedCheck = new JCheckBox("Archived");
     private final JButton searchButton = new JButton("Filter");
     private final JButton clearButton = new JButton("Clear");
     private final JComboBox<SavedFilterDto> savedFilterCombo = new JComboBox<>();
@@ -69,6 +75,7 @@ public class ListViewPanel extends JPanel {
     private final JComboBox<TaskPriority> bulkPriorityCombo = new JComboBox<>(TaskPriority.values());
     private final JButton bulkPriorityButton = new JButton("Bulk Set Priority");
     private final JButton bulkArchiveButton = new JButton("Bulk Archive");
+    private final JButton importCsvButton = new JButton("Import CSV");
     private final JButton exportCsvButton = new JButton("Export CSV");
     private final JButton exportPdfButton = new JButton("Export PDF");
     private final JLabel summaryLabel = new JLabel("Select a project to view tasks.");
@@ -83,11 +90,16 @@ public class ListViewPanel extends JPanel {
 
     private ProjectDto currentProject;
     private TaskApiClient taskApiClient;
+    private BoardApiClient boardApiClient;
     private Consumer<TaskDto> onTaskSelected;
     private List<TaskDto> renderedTasks = List.of();
 
     public void setTaskApiClient(TaskApiClient taskApiClient) {
         this.taskApiClient = taskApiClient;
+    }
+
+    public void setBoardApiClient(BoardApiClient boardApiClient) {
+        this.boardApiClient = boardApiClient;
     }
 
     public void setOnTaskSelected(Consumer<TaskDto> onTaskSelected) {
@@ -146,10 +158,14 @@ public class ListViewPanel extends JPanel {
         left.add(searchField);
         left.add(new JLabel("Priority:"));
         left.add(priorityCombo);
+        left.add(new JLabel("Due <=:"));
+        left.add(dueBeforeField);
+        left.add(includeArchivedCheck);
         left.add(searchButton);
         left.add(clearButton);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        right.add(importCsvButton);
         right.add(exportCsvButton);
         right.add(exportPdfButton);
 
@@ -188,8 +204,12 @@ public class ListViewPanel extends JPanel {
         clearButton.addActionListener(e -> {
             searchField.setText("");
             priorityCombo.setSelectedIndex(0);
+            dueBeforeField.setText("");
+            includeArchivedCheck.setSelected(false);
             reload();
         });
+        includeArchivedCheck.addActionListener(e -> reload());
+        dueBeforeField.addActionListener(e -> reload());
         applyFilterButton.addActionListener(e -> applySelectedSavedFilter());
         saveFilterButton.addActionListener(e -> saveCurrentFilter());
         deleteFilterButton.addActionListener(e -> deleteSelectedSavedFilter());
@@ -209,8 +229,51 @@ public class ListViewPanel extends JPanel {
                 }
             }
         });
+        importCsvButton.addActionListener(e -> importCsvTasks());
         exportCsvButton.addActionListener(e -> exportReport(true));
         exportPdfButton.addActionListener(e -> exportReport(false));
+    }
+
+    private void importCsvTasks() {
+        if (currentProject == null || boardApiClient == null) {
+            onError.accept("Select a project first.");
+            return;
+        }
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Import Tasks from CSV (Headers: Title, Description, Priority, Due Date, Estimated Hours)");
+        chooser.setFileFilter(new FileNameExtensionFilter("CSV files", "csv"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        Long projectId = currentProject.id();
+        importCsvButton.setEnabled(false);
+
+        new SwingWorker<List<TaskDto>, Void>() {
+            @Override
+            protected List<TaskDto> doInBackground() throws Exception {
+                List<BoardDto> boards = boardApiClient.listBoards(accessToken, projectId, false);
+                if (boards.isEmpty()) {
+                    throw new IllegalStateException("Create a board in this project before importing CSV tasks.");
+                }
+                Long targetBoardId = boards.get(0).id();
+                byte[] bytes = Files.readAllBytes(file.toPath());
+                return searchAndExportApiClient.importCsv(accessToken, projectId, targetBoardId, file.getName(), bytes);
+            }
+
+            @Override
+            protected void done() {
+                importCsvButton.setEnabled(true);
+                try {
+                    List<TaskDto> imported = get();
+                    onInfo.accept("Imported " + imported.size() + " task(s) from " + file.getName());
+                    reload();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    onError.accept("CSV import failed: " + cause.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void runBulkAction(BulkTaskActionRequest.Action action) {
@@ -382,12 +445,21 @@ public class ListViewPanel extends JPanel {
         TaskPriority priority = (selectedPriority != null && !"ALL".equals(selectedPriority))
                 ? TaskPriority.valueOf(selectedPriority)
                 : null;
+        LocalDate dueBefore;
+        try {
+            dueBefore = dueBeforeField.getText().isBlank() ? null : LocalDate.parse(dueBeforeField.getText().trim());
+        } catch (Exception ex) {
+            onError.accept("Invalid Due Before date format (use YYYY-MM-DD).");
+            return;
+        }
+        boolean includeArchived = includeArchivedCheck.isSelected();
 
         searchButton.setEnabled(false);
         new SwingWorker<PagedTaskResponse, Void>() {
             @Override
             protected PagedTaskResponse doInBackground() {
-                return searchAndExportApiClient.searchProjectTasks(accessToken, projectId, query, priority, 0, 200);
+                return searchAndExportApiClient.searchProjectTasks(
+                        accessToken, projectId, query, priority, dueBefore, includeArchived, 0, 200);
             }
 
             @Override

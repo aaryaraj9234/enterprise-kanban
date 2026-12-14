@@ -208,6 +208,7 @@ public class MainFrame extends JFrame {
                 err -> showStatus(err, true)
         );
         this.listViewPanel.setTaskApiClient(taskApiClient);
+        this.listViewPanel.setBoardApiClient(boardApiClient);
         this.listViewPanel.setOnTaskSelected(this::openTaskDetailDialog);
         this.timelineGanttPanel = new TimelineGanttPanel(
                 searchAndExportApiClient,

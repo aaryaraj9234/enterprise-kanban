@@ -9,6 +9,7 @@ import com.kanban.common.enums.TaskPriority;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -21,6 +22,7 @@ import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.TextStyle;
@@ -32,9 +34,13 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Monthly calendar view plotting project tasks by their due dates.
+ * Calendar view supporting Month, Week, and Day schedule plotting by task due dates.
  */
 public class CalendarViewPanel extends JPanel {
+
+    public enum CalendarMode {
+        MONTH, WEEK, DAY
+    }
 
     private static final String[] WEEKDAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
 
@@ -43,13 +49,15 @@ public class CalendarViewPanel extends JPanel {
     private final Consumer<String> onError;
 
     private final JLabel monthTitleLabel = new JLabel("", SwingConstants.CENTER);
+    private final JComboBox<CalendarMode> modeCombo = new JComboBox<>(CalendarMode.values());
     private final JButton prevButton = new JButton("< Prev");
     private final JButton todayButton = new JButton("Today");
     private final JButton nextButton = new JButton("Next >");
     private final JButton refreshButton = new JButton("Refresh");
+    private final JPanel weekdayHeader = new JPanel(new GridLayout(1, 7, 4, 4));
     private final JPanel calendarGrid = new JPanel(new GridLayout(0, 7, 4, 4));
 
-    private YearMonth currentMonth = YearMonth.now();
+    private LocalDate focusDate = LocalDate.now();
     private ProjectDto currentProject;
     private List<TaskDto> cachedTasks = List.of();
     private Consumer<TaskDto> onTaskSelected;
@@ -86,6 +94,8 @@ public class CalendarViewPanel extends JPanel {
         nav.add(nextButton);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        right.add(new JLabel("Mode:"));
+        right.add(modeCombo);
         right.add(refreshButton);
 
         header.add(nav, BorderLayout.WEST);
@@ -96,7 +106,6 @@ public class CalendarViewPanel extends JPanel {
 
     private JPanel buildBody() {
         JPanel body = new JPanel(new BorderLayout(4, 4));
-        JPanel weekdayHeader = new JPanel(new GridLayout(1, 7, 4, 4));
         for (String day : WEEKDAYS) {
             JLabel lbl = new JLabel(day, SwingConstants.CENTER);
             lbl.setFont(lbl.getFont().deriveFont(Font.BOLD, 12f));
@@ -109,19 +118,26 @@ public class CalendarViewPanel extends JPanel {
     }
 
     private void wireActions() {
-        prevButton.addActionListener(e -> {
-            currentMonth = currentMonth.minusMonths(1);
-            renderGrid();
-        });
-        nextButton.addActionListener(e -> {
-            currentMonth = currentMonth.plusMonths(1);
-            renderGrid();
-        });
+        prevButton.addActionListener(e -> shiftRange(-1));
+        nextButton.addActionListener(e -> shiftRange(1));
         todayButton.addActionListener(e -> {
-            currentMonth = YearMonth.now();
+            focusDate = LocalDate.now();
             renderGrid();
         });
+        modeCombo.addActionListener(e -> renderGrid());
         refreshButton.addActionListener(e -> reload());
+    }
+
+    private void shiftRange(int delta) {
+        CalendarMode mode = (CalendarMode) modeCombo.getSelectedItem();
+        if (mode == CalendarMode.DAY) {
+            focusDate = focusDate.plusDays(delta);
+        } else if (mode == CalendarMode.WEEK) {
+            focusDate = focusDate.plusWeeks(delta);
+        } else {
+            focusDate = focusDate.plusMonths(delta);
+        }
+        renderGrid();
     }
 
     public void setProject(ProjectDto project) {
@@ -159,36 +175,62 @@ public class CalendarViewPanel extends JPanel {
     }
 
     private void renderGrid() {
-        String monthName = currentMonth.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
-        monthTitleLabel.setText(monthName + " " + currentMonth.getYear()
-                + (currentProject != null ? " — " + currentProject.name() : ""));
-
+        CalendarMode mode = modeCombo.getSelectedItem() instanceof CalendarMode m ? m : CalendarMode.MONTH;
         calendarGrid.removeAll();
 
-        Map<LocalDate, List<TaskDto>> tasksByDueDate = new HashMap<>();
+        Map<LocalDate, List<TaskDto>> tasksByDate = new HashMap<>();
         for (TaskDto task : cachedTasks) {
             LocalDate date = task.dueDate() != null ? task.dueDate() : task.startDate();
-            if (date != null && YearMonth.from(date).equals(currentMonth)) {
-                tasksByDueDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(task);
+            if (date != null) {
+                tasksByDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(task);
             }
         }
 
-        LocalDate firstOfMonth = currentMonth.atDay(1);
-        int leadingBlanks = firstOfMonth.getDayOfWeek().getValue() - 1; // Mon=0 .. Sun=6
-        int daysInMonth = currentMonth.lengthOfMonth();
-        int totalCells = ((leadingBlanks + daysInMonth + 6) / 7) * 7;
         LocalDate today = LocalDate.now();
+        String projectSuffix = currentProject != null ? " — " + currentProject.name() : "";
 
-        for (int i = 0; i < leadingBlanks; i++) {
-            calendarGrid.add(createEmptyCell());
-        }
-        for (int day = 1; day <= daysInMonth; day++) {
-            LocalDate date = currentMonth.atDay(day);
-            calendarGrid.add(createDayCell(date, date.equals(today), tasksByDueDate.getOrDefault(date, List.of())));
-        }
-        int trailingBlanks = totalCells - (leadingBlanks + daysInMonth);
-        for (int i = 0; i < trailingBlanks; i++) {
-            calendarGrid.add(createEmptyCell());
+        if (mode == CalendarMode.DAY) {
+            weekdayHeader.setVisible(false);
+            calendarGrid.setLayout(new GridLayout(1, 1, 4, 4));
+            monthTitleLabel.setText(focusDate.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+                    + ", " + focusDate + projectSuffix);
+            calendarGrid.add(createDayCell(focusDate, focusDate.equals(today),
+                    tasksByDate.getOrDefault(focusDate, List.of())));
+        } else if (mode == CalendarMode.WEEK) {
+            weekdayHeader.setVisible(true);
+            calendarGrid.setLayout(new GridLayout(1, 7, 4, 4));
+            LocalDate weekStart = focusDate.with(DayOfWeek.MONDAY);
+            LocalDate weekEnd = weekStart.plusDays(6);
+            monthTitleLabel.setText("Week " + weekStart + " .. " + weekEnd + projectSuffix);
+            for (int i = 0; i < 7; i++) {
+                LocalDate date = weekStart.plusDays(i);
+                calendarGrid.add(createDayCell(date, date.equals(today),
+                        tasksByDate.getOrDefault(date, List.of())));
+            }
+        } else {
+            weekdayHeader.setVisible(true);
+            calendarGrid.setLayout(new GridLayout(0, 7, 4, 4));
+            YearMonth month = YearMonth.from(focusDate);
+            String monthName = month.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
+            monthTitleLabel.setText(monthName + " " + month.getYear() + projectSuffix);
+
+            LocalDate firstOfMonth = month.atDay(1);
+            int leadingBlanks = firstOfMonth.getDayOfWeek().getValue() - 1;
+            int daysInMonth = month.lengthOfMonth();
+            int totalCells = ((leadingBlanks + daysInMonth + 6) / 7) * 7;
+
+            for (int i = 0; i < leadingBlanks; i++) {
+                calendarGrid.add(createEmptyCell());
+            }
+            for (int day = 1; day <= daysInMonth; day++) {
+                LocalDate date = month.atDay(day);
+                calendarGrid.add(createDayCell(date, date.equals(today),
+                        tasksByDate.getOrDefault(date, List.of())));
+            }
+            int trailingBlanks = totalCells - (leadingBlanks + daysInMonth);
+            for (int i = 0; i < trailingBlanks; i++) {
+                calendarGrid.add(createEmptyCell());
+            }
         }
 
         calendarGrid.revalidate();

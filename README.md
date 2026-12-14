@@ -39,6 +39,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 21 | Auto Offline Mutation Queueing, Task Label Assignment & GitHub Actions CI | Completed |
 | 22 | Project Settings/Members, Rich Task Form, Column Reorder & Health Badge | Completed |
 | 23 | Task Assignees/Watchers Pickers, Workspace Settings & 2x2 Analytics Charts | Completed |
+| 24 | CSV Task Import, Dynamic Date/Archived Filters & Calendar Day/Week/Month Views | Completed |
 
 ## Quick Build & Run
 ```powershell

@@ -4,6 +4,7 @@ import com.kanban.client.config.ClientConfig;
 import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
 import com.kanban.common.dto.SavedFilterDto;
+import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.TaskPriority;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -13,6 +14,8 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -50,15 +53,32 @@ public class SearchAndExportApiClient {
             int page,
             int size
     ) {
+        return searchProjectTasks(accessToken, projectId, query, priority, null, false, page, size);
+    }
+
+    public PagedTaskResponse searchProjectTasks(
+            String accessToken,
+            Long projectId,
+            String query,
+            TaskPriority priority,
+            LocalDate dueBefore,
+            boolean includeArchived,
+            int page,
+            int size
+    ) {
         StringBuilder path = new StringBuilder("/api/v1/projects/")
                 .append(projectId)
                 .append("/tasks/search?page=").append(page)
-                .append("&size=").append(size);
+                .append("&size=").append(size)
+                .append("&includeArchived=").append(includeArchived);
         if (query != null && !query.isBlank()) {
             path.append("&query=").append(URLEncoder.encode(query.trim(), StandardCharsets.UTF_8));
         }
         if (priority != null) {
             path.append("&priority=").append(priority.name());
+        }
+        if (dueBefore != null) {
+            path.append("&dueBefore=").append(dueBefore);
         }
         return http.send("GET", path.toString(), null, accessToken, PagedTaskResponse.class);
     }
@@ -69,6 +89,25 @@ public class SearchAndExportApiClient {
 
     public byte[] exportPdf(String accessToken, Long projectId) {
         return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/pdf", accessToken);
+    }
+
+    public List<TaskDto> importCsv(
+            String accessToken,
+            Long projectId,
+            Long boardId,
+            String filename,
+            byte[] csvBytes
+    ) {
+        TaskDto[] created = http.sendMultipartFile(
+                "/api/v1/projects/" + projectId + "/boards/" + boardId + "/import/csv",
+                "file",
+                filename,
+                "text/csv",
+                csvBytes,
+                accessToken,
+                TaskDto[].class
+        );
+        return created != null ? Arrays.asList(created) : List.of();
     }
 
     public List<SavedFilterDto> listSavedFilters(String accessToken) {

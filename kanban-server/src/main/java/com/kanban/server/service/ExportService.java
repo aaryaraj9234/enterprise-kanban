@@ -1,15 +1,23 @@
 package com.kanban.server.service;
 
 import com.kanban.common.dto.AnalyticsOverviewDto;
+import com.kanban.common.dto.CreateTaskRequest;
+import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.Role;
+import com.kanban.common.enums.TaskPriority;
+import com.kanban.common.enums.TaskType;
 import com.kanban.server.exception.ResourceNotFoundException;
+import com.kanban.server.model.BoardEntity;
 import com.kanban.server.model.ProjectEntity;
 import com.kanban.server.model.TaskEntity;
+import com.kanban.server.repository.BoardRepository;
 import com.kanban.server.repository.ProjectRepository;
 import com.kanban.server.repository.TaskRepository;
 import com.kanban.server.security.KanbanPermissionEvaluator;
 import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.csv.CSVRecord;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -17,32 +25,45 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.StringWriter;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Exports project task lists and analytics summaries to CSV and PDF reports.
+ * Exports project task lists and analytics summaries to CSV/PDF reports and imports tasks from CSV.
  */
 @Service
 public class ExportService {
 
+    private static final int MAX_IMPORT_ROWS = 500;
+
     private final ProjectRepository projectRepository;
+    private final BoardRepository boardRepository;
     private final TaskRepository taskRepository;
+    private final TaskService taskService;
     private final AnalyticsService analyticsService;
     private final KanbanPermissionEvaluator permissionEvaluator;
 
     public ExportService(
             ProjectRepository projectRepository,
+            BoardRepository boardRepository,
             TaskRepository taskRepository,
+            TaskService taskService,
             AnalyticsService analyticsService,
             KanbanPermissionEvaluator permissionEvaluator
     ) {
         this.projectRepository = projectRepository;
+        this.boardRepository = boardRepository;
         this.taskRepository = taskRepository;
+        this.taskService = taskService;
         this.analyticsService = analyticsService;
         this.permissionEvaluator = permissionEvaluator;
     }
@@ -72,6 +93,74 @@ public class ExportService {
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to generate CSV export", ex);
         }
+    }
+
+    @Transactional
+    public List<TaskDto> importTasksCsv(Long userId, Long projectId, Long boardId, MultipartFile file) {
+        permissionEvaluator.requireProjectRole(userId, projectId, Role.DEVELOPER);
+        BoardEntity board = boardRepository.findById(boardId)
+                .orElseThrow(() -> new ResourceNotFoundException("Board not found"));
+        if (!board.getProject().getId().equals(projectId)) {
+            throw new IllegalArgumentException("Board does not belong to specified project");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("CSV file must not be empty");
+        }
+
+        CSVFormat format = CSVFormat.DEFAULT.builder()
+                .setHeader()
+                .setSkipHeaderRecord(true)
+                .setIgnoreHeaderCase(true)
+                .setTrim(true)
+                .get();
+
+        List<TaskDto> imported = new ArrayList<>();
+        try (InputStreamReader reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8);
+             CSVParser parser = format.parse(reader)) {
+            for (CSVRecord record : parser) {
+                if (imported.size() >= MAX_IMPORT_ROWS) {
+                    throw new IllegalArgumentException("CSV import exceeds maximum of " + MAX_IMPORT_ROWS + " rows");
+                }
+                String title = readOptional(record, "Title");
+                if (title == null || title.isBlank()) {
+                    throw new IllegalArgumentException("Row " + record.getRecordNumber() + " is missing required Title column");
+                }
+                String description = readOptional(record, "Description");
+                TaskPriority priority = parsePriority(readOptional(record, "Priority"));
+                LocalDate dueDate = parseDate(readOptional(record, "Due Date"));
+                BigDecimal estHours = parseDecimal(readOptional(record, "Estimated Hours"));
+
+                CreateTaskRequest req = new CreateTaskRequest(
+                        null, null, title, description, TaskType.STANDARD, priority,
+                        null, dueDate, estHours, null, null, null, null, null
+                );
+                imported.add(taskService.createTask(userId, boardId, req));
+            }
+            return imported;
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Failed to parse CSV import: " + ex.getMessage());
+        }
+    }
+
+    private String readOptional(CSVRecord record, String header) {
+        return record.isMapped(header) ? record.get(header) : null;
+    }
+
+    private TaskPriority parsePriority(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return TaskPriority.MEDIUM;
+        }
+        return TaskPriority.valueOf(raw.trim().toUpperCase());
+    }
+
+    private LocalDate parseDate(String raw) {
+        return (raw == null || raw.isBlank()) ? null : LocalDate.parse(raw.trim());
+    }
+
+    private BigDecimal parseDecimal(String raw) {
+        return (raw == null || raw.isBlank()) ? null : new BigDecimal(raw.trim());
     }
 
     @Transactional(readOnly = true)

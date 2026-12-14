@@ -3,17 +3,22 @@ package com.kanban.client.api;
 import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
 import com.kanban.common.dto.SavedFilterDto;
+import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.TaskPriority;
+import com.kanban.common.enums.TaskType;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -90,5 +95,46 @@ class SearchAndExportApiClientTest {
 
         assertEquals(7L, created.id());
         assertEquals(1, filters.size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void encodesDueBeforeSearchAndImportsCsvTasks() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> searchResp = mock(HttpResponse.class);
+        HttpResponse<String> importResp = mock(HttpResponse.class);
+
+        PagedTaskResponse emptySearch = new PagedTaskResponse(List.of(), 0, 50, 0, 0);
+        TaskDto imported = new TaskDto(
+                15L, "KAN-15", 4L, 2L, 8L, 1L, "TO_DO", "To Do", null,
+                "Imported Row", null, TaskType.STANDARD, TaskPriority.HIGH,
+                null, LocalDate.of(2026, 12, 20), null, BigDecimal.ZERO, 0, null, null,
+                false, 1L, 1L, 0L, Instant.now(), Instant.now(),
+                List.of(), List.of(), List.of(), 0, 0, 0, 0, 0, false
+        );
+
+        when(searchResp.statusCode()).thenReturn(200);
+        when(searchResp.body()).thenReturn(objectMapper.writeValueAsString(emptySearch));
+        when(importResp.statusCode()).thenReturn(201);
+        when(importResp.body()).thenReturn(objectMapper.writeValueAsString(List.of(imported)));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(searchResp, importResp);
+
+        SearchAndExportApiClient client = new SearchAndExportApiClient(
+                "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        client.searchProjectTasks("jwt", 4L, null, TaskPriority.CRITICAL,
+                LocalDate.of(2026, 12, 25), true, 0, 50);
+        List<TaskDto> result = client.importCsv("jwt", 4L, 2L, "tasks.csv",
+                "Title,Priority\nImported Row,HIGH\n".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(1, result.size());
+        assertEquals("KAN-15", result.get(0).taskKey());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, org.mockito.Mockito.times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        String searchUrl = captor.getAllValues().get(0).uri().toString();
+        assertTrue(searchUrl.contains("dueBefore=2026-12-25"));
+        assertTrue(searchUrl.contains("includeArchived=true"));
+        assertTrue(captor.getAllValues().get(1).uri().toString().endsWith("/api/v1/projects/4/boards/2/import/csv"));
     }
 }
