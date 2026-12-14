@@ -9,6 +9,7 @@ import com.kanban.client.command.CommandManager;
 import com.kanban.client.command.UndoableCommand;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
+import com.kanban.common.dto.CreateBoardColumnRequest;
 import com.kanban.common.dto.CreateBoardRequest;
 import com.kanban.common.dto.CreateTaskRequest;
 import com.kanban.common.dto.DuplicateBoardRequest;
@@ -18,6 +19,7 @@ import com.kanban.common.dto.ReorderBoardColumnsRequest;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
 import com.kanban.common.dto.WorkflowDto;
+import com.kanban.common.dto.WorkflowStatusDto;
 import com.kanban.common.enums.TaskPriority;
 import com.kanban.common.enums.TaskType;
 
@@ -78,6 +80,7 @@ public class BoardViewPanel extends JPanel {
     private final JCheckBox showArchivedBoardsCheck = new JCheckBox("Archived");
     private final JPanel columnsCanvas = new JPanel();
     private final JButton newBoardButton = new JButton("+ Board");
+    private final JButton addColumnButton = new JButton("+ Column");
     private final JButton duplicateBoardButton = new JButton("Duplicate Board");
     private final JButton archiveBoardButton = new JButton("Archive Board");
 
@@ -161,6 +164,7 @@ public class BoardViewPanel extends JPanel {
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.add(newBoardButton);
+        right.add(addColumnButton);
         right.add(duplicateBoardButton);
         right.add(archiveBoardButton);
 
@@ -176,6 +180,7 @@ public class BoardViewPanel extends JPanel {
             }
         });
         newBoardButton.addActionListener(e -> promptCreateBoard());
+        addColumnButton.addActionListener(e -> promptAddColumn());
         showArchivedBoardsCheck.addActionListener(e -> reload());
         duplicateBoardButton.addActionListener(e -> promptDuplicateBoard());
         archiveBoardButton.addActionListener(e -> toggleArchiveBoard());
@@ -289,6 +294,10 @@ public class BoardViewPanel extends JPanel {
                 : tasks.size() + " / " + col.wipLimit() + " WIP";
         JLabel counterLabel = new JLabel(wipText);
         counterLabel.setFont(counterLabel.getFont().deriveFont(11f));
+        if (col.wipLimit() != null && tasks.size() >= col.wipLimit()) {
+            counterLabel.setForeground(new Color(220, 38, 38));
+            counterLabel.setFont(counterLabel.getFont().deriveFont(Font.BOLD, 11f));
+        }
 
         header.add(nameLabel, BorderLayout.NORTH);
         header.add(counterLabel, BorderLayout.SOUTH);
@@ -305,7 +314,8 @@ public class BoardViewPanel extends JPanel {
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         JButton addTaskButton = new JButton("+ Task");
         addTaskButton.addActionListener(e -> promptCreateTask(board, col));
-        JButton wipButton = new JButton("WIP");
+        JButton wipButton = new JButton("Edit");
+        wipButton.setToolTipText("Rename column or update WIP limit");
         wipButton.addActionListener(e -> promptUpdateColumnWip(board, col));
         JButton moveLeftBtn = new JButton("<");
         moveLeftBtn.setToolTipText("Move column left");
@@ -742,22 +752,111 @@ public class BoardViewPanel extends JPanel {
         );
     }
 
+    private void promptAddColumn() {
+        BoardDto selected = (BoardDto) boardCombo.getSelectedItem();
+        if (currentProject == null || selected == null) {
+            errorUpdater.accept("Select a board first.");
+            return;
+        }
+        Long projectId = currentProject.id();
+        runAsync(
+                () -> boardApiClient.listWorkflows(accessToken, projectId),
+                workflows -> showAddColumnDialog(projectId, selected, workflows)
+        );
+    }
+
+    private void showAddColumnDialog(Long projectId, BoardDto board, List<WorkflowDto> workflows) {
+        List<WorkflowStatusDto> statuses = new ArrayList<>();
+        if (workflows != null) {
+            for (WorkflowDto wf : workflows) {
+                if (wf.id().equals(board.workflowId()) && wf.statuses() != null) {
+                    statuses.addAll(wf.statuses());
+                    break;
+                }
+            }
+            if (statuses.isEmpty() && !workflows.isEmpty() && workflows.get(0).statuses() != null) {
+                statuses.addAll(workflows.get(0).statuses());
+            }
+        }
+        if (statuses.isEmpty()) {
+            errorUpdater.accept("Selected board workflow has no statuses.");
+            return;
+        }
+        JComboBox<WorkflowStatusDto> statusCombo = new JComboBox<>(statuses.toArray(WorkflowStatusDto[]::new));
+        statusCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof WorkflowStatusDto s) {
+                    setText(s.name() + " (" + s.code() + ")");
+                }
+                return this;
+            }
+        });
+        JTextField nameField = new JTextField(18);
+        JTextField wipField = new JTextField(8);
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
+        form.add(new JLabel("Workflow Status:"));
+        form.add(statusCombo);
+        form.add(new JLabel("Column Name:"));
+        form.add(nameField);
+        form.add(new JLabel("WIP Limit (optional):"));
+        form.add(wipField);
+
+        if (JOptionPane.showConfirmDialog(this, form, "Add Column to " + board.name(),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        WorkflowStatusDto status = (WorkflowStatusDto) statusCombo.getSelectedItem();
+        String colName = nameField.getText() == null ? "" : nameField.getText().trim();
+        if (status == null || colName.isEmpty()) {
+            errorUpdater.accept("Workflow status and column name are required.");
+            return;
+        }
+        Integer wipLimit;
+        try {
+            wipLimit = wipField.getText().isBlank() ? null : Integer.parseInt(wipField.getText().trim());
+        } catch (NumberFormatException ex) {
+            errorUpdater.accept("WIP limit must be a positive integer.");
+            return;
+        }
+        runAsync(
+                () -> boardApiClient.addColumn(accessToken, board.id(),
+                        new CreateBoardColumnRequest(status.id(), colName, wipLimit)),
+                added -> loadBoards(projectId, board.id())
+        );
+    }
+
     private void promptUpdateColumnWip(BoardDto board, BoardColumnDto col) {
-        String current = col.wipLimit() == null ? "" : String.valueOf(col.wipLimit());
-        String input = JOptionPane.showInputDialog(this, "WIP Limit for '" + col.name() + "' (blank = unlimited):", current);
-        if (input == null) {
+        JTextField nameField = new JTextField(col.name(), 18);
+        JTextField wipField = new JTextField(col.wipLimit() == null ? "" : String.valueOf(col.wipLimit()), 8);
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
+        form.add(new JLabel("Column Name:"));
+        form.add(nameField);
+        form.add(new JLabel("WIP Limit (blank = unlimited):"));
+        form.add(wipField);
+
+        if (JOptionPane.showConfirmDialog(this, form, "Edit Column '" + col.name() + "'",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String newName = nameField.getText() == null ? "" : nameField.getText().trim();
+        if (newName.isEmpty()) {
+            errorUpdater.accept("Column name is required.");
             return;
         }
         Integer newLimit;
         try {
-            newLimit = input.isBlank() ? null : Integer.parseInt(input.trim());
+            newLimit = wipField.getText().isBlank() ? null : Integer.parseInt(wipField.getText().trim());
         } catch (NumberFormatException ex) {
             errorUpdater.accept("WIP limit must be a positive integer.");
             return;
         }
         runAsync(
                 () -> boardApiClient.updateColumn(accessToken, board.id(), col.id(),
-                        new UpdateBoardColumnRequest(col.name(), newLimit, col.version())),
+                        new UpdateBoardColumnRequest(newName, newLimit, col.version())),
                 updated -> loadBoards(currentProject.id(), board.id())
         );
     }

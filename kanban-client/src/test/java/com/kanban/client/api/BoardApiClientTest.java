@@ -2,6 +2,7 @@ package com.kanban.client.api;
 
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
+import com.kanban.common.dto.CreateBoardColumnRequest;
 import com.kanban.common.dto.CreateBoardRequest;
 import com.kanban.common.dto.CreateWorkflowStatusRequest;
 import com.kanban.common.dto.CreateWorkflowTransitionRequest;
@@ -144,5 +145,27 @@ class BoardApiClientTest {
         verify(httpClient, org.mockito.Mockito.times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
         assertEquals("http://localhost:8080/api/v1/boards/7/duplicate", captor.getAllValues().get(0).uri().toString());
         assertEquals("http://localhost:8080/api/v1/boards/9/archive", captor.getAllValues().get(1).uri().toString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void addsBoardColumn() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> colResp = mock(HttpResponse.class);
+        BoardColumnDto added = new BoardColumnDto(15L, 7L, 4L, "QA",
+                WorkflowStatusCategory.IN_PROGRESS, "#8B5CF6", "QA Gate", 3, 2, 0L, 0L);
+
+        when(colResp.statusCode()).thenReturn(201);
+        when(colResp.body()).thenReturn(objectMapper.writeValueAsString(added));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(colResp);
+
+        BoardApiClient client = new BoardApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        BoardColumnDto actual = client.addColumn("jwt", 7L, new CreateBoardColumnRequest(4L, "QA Gate", 2));
+
+        assertEquals("QA Gate", actual.name());
+        assertEquals(2, actual.wipLimit());
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals("http://localhost:8080/api/v1/boards/7/columns", captor.getValue().uri().toString());
     }
 }

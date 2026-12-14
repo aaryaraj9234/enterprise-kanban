@@ -3,6 +3,7 @@ package com.kanban.client.api;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.common.dto.BoardColumnDto;
 import com.kanban.common.dto.BoardDto;
+import com.kanban.common.dto.CreateBoardColumnRequest;
 import com.kanban.common.dto.CreateBoardRequest;
 import com.kanban.common.dto.CreateWorkflowRequest;
 import com.kanban.common.dto.CreateWorkflowStatusRequest;
@@ -89,6 +90,11 @@ public class BoardApiClient {
 
     public BoardDto getBoard(String accessToken, Long boardId) {
         return http.send("GET", "/api/v1/boards/" + boardId, null, accessToken, BoardDto.class);
+    }
+
+    public BoardColumnDto addColumn(String accessToken, Long boardId, CreateBoardColumnRequest request) {
+        return http.send("POST", "/api/v1/boards/" + boardId + "/columns", request, accessToken,
+                BoardColumnDto.class);
     }
 
     public BoardColumnDto updateColumn(
