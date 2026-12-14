@@ -1,5 +1,6 @@
 package com.kanban.client.view;
 
+import com.kanban.client.api.SearchAndExportApiClient;
 import com.kanban.client.api.TenantApiClient;
 import com.kanban.common.dto.ActivityLogDto;
 import com.kanban.common.dto.AssignMemberRoleRequest;
@@ -14,6 +15,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
@@ -31,7 +33,9 @@ import java.awt.Frame;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.File;
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.function.Consumer;
@@ -42,11 +46,14 @@ import java.util.function.Consumer;
 public class ProjectSettingsDialog extends JDialog {
 
     private final TenantApiClient tenantApiClient;
+    private final SearchAndExportApiClient searchAndExportApiClient;
     private final String accessToken;
     private ProjectDto project;
     private final Runnable onProjectUpdated;
     private final Consumer<String> onInfo;
     private final Consumer<String> onError;
+
+    private final JButton exportBackupButton = new JButton("Export JSON Backup");
 
     private final JTextField nameField = new JTextField(24);
     private final JTextField goalField = new JTextField(24);
@@ -75,6 +82,7 @@ public class ProjectSettingsDialog extends JDialog {
     public ProjectSettingsDialog(
             Frame owner,
             TenantApiClient tenantApiClient,
+            SearchAndExportApiClient searchAndExportApiClient,
             String accessToken,
             ProjectDto project,
             Runnable onProjectUpdated,
@@ -83,6 +91,7 @@ public class ProjectSettingsDialog extends JDialog {
     ) {
         super(owner, "[" + project.projectKey() + "] Project Settings", true);
         this.tenantApiClient = tenantApiClient;
+        this.searchAndExportApiClient = searchAndExportApiClient;
         this.accessToken = accessToken;
         this.project = project;
         this.onProjectUpdated = onProjectUpdated;
@@ -97,9 +106,12 @@ public class ProjectSettingsDialog extends JDialog {
         tabs.addTab("Project Members", buildMembersTab());
         tabs.addTab("Project Activity", buildActivityTab());
 
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        exportBackupButton.setEnabled(searchAndExportApiClient != null);
+        exportBackupButton.addActionListener(e -> exportJsonBackup());
         JButton closeBtn = new JButton("Close");
         closeBtn.addActionListener(e -> dispose());
+        footer.add(exportBackupButton);
         footer.add(closeBtn);
 
         JPanel root = new JPanel(new BorderLayout(8, 8));
@@ -111,6 +123,37 @@ public class ProjectSettingsDialog extends JDialog {
         populateGeneralFields();
         loadMembers();
         loadActivity();
+    }
+
+    private void exportJsonBackup() {
+        if (searchAndExportApiClient == null) {
+            return;
+        }
+        JFileChooser chooser = new JFileChooser();
+        chooser.setSelectedFile(new File(project.projectKey().toLowerCase() + "-backup.json"));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File targetFile = chooser.getSelectedFile();
+        exportBackupButton.setEnabled(false);
+        new SwingWorker<byte[], Void>() {
+            @Override
+            protected byte[] doInBackground() {
+                return searchAndExportApiClient.exportJson(accessToken, project.id());
+            }
+
+            @Override
+            protected void done() {
+                exportBackupButton.setEnabled(true);
+                try {
+                    Files.write(targetFile.toPath(), get());
+                    onInfo.accept("Exported project JSON backup to " + targetFile.getName());
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    onError.accept("Failed to export JSON backup: " + cause.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void populateGeneralFields() {

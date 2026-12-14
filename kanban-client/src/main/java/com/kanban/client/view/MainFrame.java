@@ -117,6 +117,7 @@ public class MainFrame extends JFrame {
     private final JList<ProjectDto> projectList = new JList<>(projectListModel);
     private final JCheckBox includeArchivedCheck = new JCheckBox("Show Archived");
     private final JLabel statusLabel = new JLabel(" ");
+    private final JLabel presenceLabel = new JLabel("Active: -");
     private final JLabel connectionBadgeLabel = new JLabel("CHECKING...");
 
     private final JButton newOrgButton = new JButton("+ Org");
@@ -428,8 +429,11 @@ public class MainFrame extends JFrame {
         JPanel bar = new JPanel(new BorderLayout(8, 0));
         bar.setBorder(BorderFactory.createEmptyBorder(0, 16, 10, 16));
         connectionBadgeLabel.setFont(connectionBadgeLabel.getFont().deriveFont(Font.BOLD, 11f));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
+        right.add(presenceLabel);
+        right.add(connectionBadgeLabel);
         bar.add(statusLabel, BorderLayout.CENTER);
-        bar.add(connectionBadgeLabel, BorderLayout.EAST);
+        bar.add(right, BorderLayout.EAST);
         return bar;
     }
 
@@ -746,8 +750,15 @@ public class MainFrame extends JFrame {
         if (event == null) {
             return;
         }
-        showStatus("Live sync [" + event.eventType() + "] by @" + event.actorUsername() + ": " + event.summary(), false);
         ProjectDto selected = projectList.getSelectedValue();
+        if ("PRESENCE_UPDATE".equals(event.eventType())) {
+            if (selected != null && selected.id().equals(event.projectId())) {
+                String active = event.summary() == null || event.summary().isBlank() ? "-" : event.summary();
+                presenceLabel.setText("Active: " + active);
+            }
+            return;
+        }
+        showStatus("Live sync [" + event.eventType() + "] by @" + event.actorUsername() + ": " + event.summary(), false);
         if (selected != null && selected.id().equals(event.projectId())) {
             reloadActiveProjectViews();
             refreshUnreadCount();
@@ -899,6 +910,7 @@ public class MainFrame extends JFrame {
         ProjectSettingsDialog dialog = new ProjectSettingsDialog(
                 this,
                 tenantApiClient,
+                searchAndExportApiClient,
                 session.accessToken(),
                 selected,
                 () -> loadProjects(ws != null ? ws.id() : null),

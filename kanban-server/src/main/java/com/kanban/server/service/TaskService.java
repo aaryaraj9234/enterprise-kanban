@@ -27,6 +27,7 @@ import com.kanban.server.repository.SubtaskRepository;
 import com.kanban.server.repository.TaskRepository;
 import com.kanban.server.repository.UserRepository;
 import com.kanban.server.security.KanbanPermissionEvaluator;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -125,7 +126,7 @@ public class TaskService {
         task.setEstimatedHours(request.estimatedHours());
         task.setActualHours(BigDecimal.ZERO);
         task.setPositionIndex((int) existingCount);
-        task.setRecurrenceCron(trimOrNull(request.recurrenceCron()));
+        task.setRecurrenceCron(validateAndTrimCron(request.recurrenceCron()));
         task.setCustomFieldsJson(normalizeJson(request.customFieldsJson()));
         task.setCreatedBy(actor);
         task.setUpdatedBy(actor);
@@ -185,7 +186,7 @@ public class TaskService {
         task.setStartDate(request.startDate());
         task.setDueDate(request.dueDate());
         task.setEstimatedHours(request.estimatedHours());
-        task.setRecurrenceCron(trimOrNull(request.recurrenceCron()));
+        task.setRecurrenceCron(validateAndTrimCron(request.recurrenceCron()));
         if (request.customFieldsJson() != null) {
             task.setCustomFieldsJson(normalizeJson(request.customFieldsJson()));
         }
@@ -519,6 +520,14 @@ public class TaskService {
     private UserEntity findUserOrThrow(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User account not found"));
+    }
+
+    private String validateAndTrimCron(String raw) {
+        String trimmed = trimOrNull(raw);
+        if (trimmed != null && !CronExpression.isValidExpression(trimmed)) {
+            throw new IllegalArgumentException("Invalid recurrence cron expression: " + trimmed);
+        }
+        return trimmed;
     }
 
     private String trimOrNull(String value) {

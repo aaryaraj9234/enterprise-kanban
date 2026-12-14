@@ -195,6 +195,16 @@ class AnalyticsExportAndSyncIntegrationTest {
         assertEquals(2, importedTasks.size());
         assertEquals("Imported Alpha", importedTasks.get(0).title());
         assertEquals(TaskPriority.HIGH, importedTasks.get(0).priority());
+
+        MvcResult jsonRes = mockMvc.perform(get("/api/v1/projects/" + project.id() + "/export/json")
+                        .header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk())
+                .andReturn();
+        String jsonBody = jsonRes.getResponse().getContentAsString();
+        java.util.Map<String, Object> snapshot = objectMapper.readValue(jsonBody, new TypeReference<>() {});
+        java.util.Map<?, ?> projectSnapshot = (java.util.Map<?, ?>) snapshot.get("project");
+        assertEquals(project.projectKey(), projectSnapshot.get("projectKey"));
+        assertTrue(jsonBody.contains("Imported Alpha"));
     }
 
     private TaskDto move(String bearer, Long taskId, Long targetColId) throws Exception {

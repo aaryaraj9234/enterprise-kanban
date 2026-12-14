@@ -132,6 +132,18 @@ class WebSocketStompIntegrationTest {
             assertEquals(project.id(), event.projectId());
             assertEquals(created.id(), event.entityId());
             assertEquals("ws_user", event.actorUsername());
+
+            HttpResponse<String> presenceRes = httpClient.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/api/v1/projects/" + project.id() + "/presence"))
+                            .header("Authorization", "Bearer " + token)
+                            .header("Accept", "application/json")
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, presenceRes.statusCode());
+            assertTrue(presenceRes.body().contains("ws_user"),
+                    "Expected ws_user in active project presence: " + presenceRes.body());
         } finally {
             wsConn.sendText("DISCONNECT\n\n\u0000", true);
             wsConn.sendClose(WebSocket.NORMAL_CLOSURE, "done");

@@ -10,6 +10,7 @@ import com.kanban.common.dto.UpdateProjectRequest;
 import com.kanban.server.security.KanbanUserPrincipal;
 import com.kanban.server.security.PrincipalUtil;
 import com.kanban.server.service.ActivityLogService;
+import com.kanban.server.service.ProjectPresenceTracker;
 import com.kanban.server.service.ProjectService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -36,10 +37,16 @@ public class ProjectController {
 
     private final ProjectService projectService;
     private final ActivityLogService activityLogService;
+    private final ProjectPresenceTracker projectPresenceTracker;
 
-    public ProjectController(ProjectService projectService, ActivityLogService activityLogService) {
+    public ProjectController(
+            ProjectService projectService,
+            ActivityLogService activityLogService,
+            ProjectPresenceTracker projectPresenceTracker
+    ) {
         this.projectService = projectService;
         this.activityLogService = activityLogService;
+        this.projectPresenceTracker = projectPresenceTracker;
     }
 
     @PostMapping("/workspaces/{workspaceId}/projects")
@@ -145,5 +152,14 @@ public class ProjectController {
     ) {
         return ResponseEntity.ok(activityLogService.listProjectActivity(
                 PrincipalUtil.requireUserId(principal), projectId, page, size));
+    }
+
+    @GetMapping("/projects/{projectId}/presence")
+    public ResponseEntity<List<String>> listPresence(
+            @AuthenticationPrincipal KanbanUserPrincipal principal,
+            @PathVariable Long projectId
+    ) {
+        projectService.getProject(PrincipalUtil.requireUserId(principal), projectId);
+        return ResponseEntity.ok(projectPresenceTracker.getActiveUsernames(projectId));
     }
 }

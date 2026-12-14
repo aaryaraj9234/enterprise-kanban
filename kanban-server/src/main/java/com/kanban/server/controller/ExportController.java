@@ -60,6 +60,19 @@ public class ExportController {
                 .body(pdf);
     }
 
+    @GetMapping("/export/json")
+    public ResponseEntity<byte[]> exportJsonBackup(
+            @AuthenticationPrincipal KanbanUserPrincipal principal,
+            @PathVariable Long projectId
+    ) {
+        byte[] json = exportService.exportProjectBackupJson(PrincipalUtil.requireUserId(principal), projectId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename("project-" + projectId + "-backup.json").build().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(json);
+    }
+
     @PostMapping(value = "/boards/{boardId}/import/csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<List<TaskDto>> importCsv(
             @AuthenticationPrincipal KanbanUserPrincipal principal,

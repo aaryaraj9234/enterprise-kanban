@@ -41,4 +41,7 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
 
     @EntityGraph(attributePaths = {"status", "assignees", "watchers"})
     List<TaskEntity> findAllByArchivedFalseAndDueDateIsNotNullAndDueDateLessThanEqual(LocalDate ceiling);
+
+    @EntityGraph(attributePaths = {"status", "column", "board", "project", "createdBy", "assignees", "watchers", "labels"})
+    List<TaskEntity> findAllByArchivedFalseAndRecurrenceCronIsNotNull();
 }

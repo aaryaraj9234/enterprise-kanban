@@ -91,6 +91,10 @@ public class SearchAndExportApiClient {
         return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/pdf", accessToken);
     }
 
+    public byte[] exportJson(String accessToken, Long projectId) {
+        return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/json", accessToken);
+    }
+
     public List<TaskDto> importCsv(
             String accessToken,
             Long projectId,

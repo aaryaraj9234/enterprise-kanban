@@ -31,6 +31,7 @@ public class StompRealtimeClient {
     private volatile WebSocket webSocket;
     private volatile boolean stompConnected;
     private volatile String activeSubId;
+    private volatile String activePresenceSubId;
     private volatile Long desiredProjectId;
     private volatile Consumer<DomainEventEnvelope> eventListener;
     private volatile Consumer<String> statusListener;
@@ -132,10 +133,18 @@ public class StompRealtimeClient {
             ws.sendText(buildUnsubscribeFrame(activeSubId), true);
             activeSubId = null;
         }
+        if (activePresenceSubId != null) {
+            ws.sendText(buildUnsubscribeFrame(activePresenceSubId), true);
+            activePresenceSubId = null;
+        }
         if (projectId != null) {
             String subId = "sub-" + subSequence.getAndIncrement();
             activeSubId = subId;
             ws.sendText(buildSubscribeFrame(subId, "/topic/projects/" + projectId), true);
+
+            String presenceSubId = "sub-" + subSequence.getAndIncrement();
+            activePresenceSubId = presenceSubId;
+            ws.sendText(buildSubscribeFrame(presenceSubId, "/topic/projects/" + projectId + "/presence"), true);
         }
     }
 
@@ -144,6 +153,7 @@ public class StompRealtimeClient {
         this.webSocket = null;
         this.stompConnected = false;
         this.activeSubId = null;
+        this.activePresenceSubId = null;
         if (ws != null) {
             try {
                 ws.sendText("DISCONNECT\n\n\u0000", true);

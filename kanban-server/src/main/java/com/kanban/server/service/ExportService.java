@@ -7,13 +7,16 @@ import com.kanban.common.enums.Role;
 import com.kanban.common.enums.TaskPriority;
 import com.kanban.common.enums.TaskType;
 import com.kanban.server.exception.ResourceNotFoundException;
+import com.kanban.server.model.BoardColumnEntity;
 import com.kanban.server.model.BoardEntity;
 import com.kanban.server.model.ProjectEntity;
 import com.kanban.server.model.TaskEntity;
+import com.kanban.server.repository.BoardColumnRepository;
 import com.kanban.server.repository.BoardRepository;
 import com.kanban.server.repository.ProjectRepository;
 import com.kanban.server.repository.TaskRepository;
 import com.kanban.server.security.KanbanPermissionEvaluator;
+import tools.jackson.databind.ObjectMapper;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
@@ -33,9 +36,12 @@ import java.io.InputStreamReader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Exports project task lists and analytics summaries to CSV/PDF reports and imports tasks from CSV.
@@ -47,25 +53,31 @@ public class ExportService {
 
     private final ProjectRepository projectRepository;
     private final BoardRepository boardRepository;
+    private final BoardColumnRepository boardColumnRepository;
     private final TaskRepository taskRepository;
     private final TaskService taskService;
     private final AnalyticsService analyticsService;
     private final KanbanPermissionEvaluator permissionEvaluator;
+    private final ObjectMapper objectMapper;
 
     public ExportService(
             ProjectRepository projectRepository,
             BoardRepository boardRepository,
+            BoardColumnRepository boardColumnRepository,
             TaskRepository taskRepository,
             TaskService taskService,
             AnalyticsService analyticsService,
-            KanbanPermissionEvaluator permissionEvaluator
+            KanbanPermissionEvaluator permissionEvaluator,
+            ObjectMapper objectMapper
     ) {
         this.projectRepository = projectRepository;
         this.boardRepository = boardRepository;
+        this.boardColumnRepository = boardColumnRepository;
         this.taskRepository = taskRepository;
         this.taskService = taskService;
         this.analyticsService = analyticsService;
         this.permissionEvaluator = permissionEvaluator;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(readOnly = true)
@@ -218,5 +230,73 @@ public class ExportService {
         }
         String ascii = text.replaceAll("[^\\x20-\\x7E]", " ");
         return ascii.length() <= 100 ? ascii : ascii.substring(0, 100);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportProjectBackupJson(Long userId, Long projectId) {
+        permissionEvaluator.requireProjectRole(userId, projectId, Role.PROJECT_MANAGER);
+        ProjectEntity project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+        List<BoardEntity> boards = boardRepository.findAllByProjectIdOrderByNameAsc(projectId);
+        List<TaskEntity> tasks = taskRepository.findAllByProjectIdAndArchivedFalseOrderByIdAsc(projectId);
+
+        Map<String, Object> projectMap = new LinkedHashMap<>();
+        projectMap.put("id", project.getId());
+        projectMap.put("projectKey", project.getProjectKey());
+        projectMap.put("name", project.getName());
+        projectMap.put("description", project.getDescription());
+        projectMap.put("goal", project.getGoal());
+        projectMap.put("template", project.isTemplate());
+        projectMap.put("archived", project.isArchived());
+
+        List<Map<String, Object>> boardSnapshots = new ArrayList<>();
+        for (BoardEntity board : boards) {
+            List<Map<String, Object>> colSnapshots = new ArrayList<>();
+            for (BoardColumnEntity col : boardColumnRepository.findAllByBoardIdOrderBySortOrderAsc(board.getId())) {
+                Map<String, Object> colMap = new LinkedHashMap<>();
+                colMap.put("id", col.getId());
+                colMap.put("name", col.getName());
+                colMap.put("sortOrder", col.getSortOrder());
+                colMap.put("wipLimit", col.getWipLimit());
+                colMap.put("statusCode", col.getStatus().getCode());
+                colSnapshots.add(colMap);
+            }
+            Map<String, Object> boardMap = new LinkedHashMap<>();
+            boardMap.put("id", board.getId());
+            boardMap.put("name", board.getName());
+            boardMap.put("template", board.isTemplate());
+            boardMap.put("archived", board.isArchived());
+            boardMap.put("columns", colSnapshots);
+            boardSnapshots.add(boardMap);
+        }
+
+        List<Map<String, Object>> taskSnapshots = new ArrayList<>();
+        for (TaskEntity t : tasks) {
+            Map<String, Object> taskMap = new LinkedHashMap<>();
+            taskMap.put("id", t.getId());
+            taskMap.put("taskKey", t.getTaskKey());
+            taskMap.put("boardId", t.getBoard().getId());
+            taskMap.put("columnId", t.getColumn().getId());
+            taskMap.put("statusCode", t.getStatus().getCode());
+            taskMap.put("title", t.getTitle());
+            taskMap.put("description", t.getDescription());
+            taskMap.put("taskType", t.getTaskType().name());
+            taskMap.put("priority", t.getPriority().name());
+            taskMap.put("startDate", t.getStartDate() != null ? t.getStartDate().toString() : null);
+            taskMap.put("dueDate", t.getDueDate() != null ? t.getDueDate().toString() : null);
+            taskMap.put("estimatedHours", t.getEstimatedHours());
+            taskMap.put("actualHours", t.getActualHours());
+            taskMap.put("recurrenceCron", t.getRecurrenceCron());
+            taskMap.put("customFieldsJson", t.getCustomFieldsJson());
+            taskSnapshots.add(taskMap);
+        }
+
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("exportedAt", Instant.now().toString());
+        snapshot.put("project", projectMap);
+        snapshot.put("boards", boardSnapshots);
+        snapshot.put("tasks", taskSnapshots);
+
+        return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(snapshot);
     }
 }

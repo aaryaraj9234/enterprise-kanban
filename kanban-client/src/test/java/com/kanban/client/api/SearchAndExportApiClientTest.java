@@ -103,6 +103,7 @@ class SearchAndExportApiClientTest {
         HttpClient httpClient = mock(HttpClient.class);
         HttpResponse<String> searchResp = mock(HttpResponse.class);
         HttpResponse<String> importResp = mock(HttpResponse.class);
+        HttpResponse<byte[]> jsonResp = mock(HttpResponse.class);
 
         PagedTaskResponse emptySearch = new PagedTaskResponse(List.of(), 0, 50, 0, 0);
         TaskDto imported = new TaskDto(
@@ -117,8 +118,10 @@ class SearchAndExportApiClientTest {
         when(searchResp.body()).thenReturn(objectMapper.writeValueAsString(emptySearch));
         when(importResp.statusCode()).thenReturn(201);
         when(importResp.body()).thenReturn(objectMapper.writeValueAsString(List.of(imported)));
+        when(jsonResp.statusCode()).thenReturn(200);
+        when(jsonResp.body()).thenReturn("{\"project\":{}}".getBytes(StandardCharsets.UTF_8));
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
-                .thenReturn(searchResp, importResp);
+                .thenReturn(searchResp, importResp, jsonResp);
 
         SearchAndExportApiClient client = new SearchAndExportApiClient(
                 "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
@@ -126,15 +129,18 @@ class SearchAndExportApiClientTest {
                 LocalDate.of(2026, 12, 25), true, 0, 50);
         List<TaskDto> result = client.importCsv("jwt", 4L, 2L, "tasks.csv",
                 "Title,Priority\nImported Row,HIGH\n".getBytes(StandardCharsets.UTF_8));
+        byte[] backupBytes = client.exportJson("jwt", 4L);
 
         assertEquals(1, result.size());
         assertEquals("KAN-15", result.get(0).taskKey());
+        assertEquals("{\"project\":{}}", new String(backupBytes, StandardCharsets.UTF_8));
 
         ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
-        verify(httpClient, org.mockito.Mockito.times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        verify(httpClient, org.mockito.Mockito.times(3)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
         String searchUrl = captor.getAllValues().get(0).uri().toString();
         assertTrue(searchUrl.contains("dueBefore=2026-12-25"));
         assertTrue(searchUrl.contains("includeArchived=true"));
         assertTrue(captor.getAllValues().get(1).uri().toString().endsWith("/api/v1/projects/4/boards/2/import/csv"));
+        assertTrue(captor.getAllValues().get(2).uri().toString().endsWith("/api/v1/projects/4/export/json"));
     }
 }
