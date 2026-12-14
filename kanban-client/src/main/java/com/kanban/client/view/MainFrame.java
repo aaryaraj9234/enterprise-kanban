@@ -41,6 +41,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -48,6 +49,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -59,12 +61,16 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.File;
+import java.nio.file.Files;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -125,6 +131,7 @@ public class MainFrame extends JFrame {
     private final JButton newWorkspaceButton = new JButton("+ Workspace");
     private final JButton wsSettingsButton = new JButton("WS Settings");
     private final JButton newProjectButton = new JButton("+ New Project");
+    private final JButton importBackupButton = new JButton("Import Backup");
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
     private final JButton projectSettingsButton = new JButton("Settings");
@@ -384,6 +391,7 @@ public class MainFrame extends JFrame {
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         toolbar.add(includeArchivedCheck);
         toolbar.add(newProjectButton);
+        toolbar.add(importBackupButton);
         toolbar.add(duplicateProjectButton);
         toolbar.add(toggleArchiveButton);
         toolbar.add(projectSettingsButton);
@@ -487,6 +495,7 @@ public class MainFrame extends JFrame {
         newWorkspaceButton.addActionListener(e -> promptCreateWorkspace());
         wsSettingsButton.addActionListener(e -> openWorkspaceSettingsDialog());
         newProjectButton.addActionListener(e -> promptCreateProject());
+        importBackupButton.addActionListener(e -> promptImportProjectBackup());
         duplicateProjectButton.addActionListener(e -> promptDuplicateProject());
         toggleArchiveButton.addActionListener(e -> toggleArchiveSelectedProject());
         acceptInviteButton.addActionListener(e -> promptAcceptInvitation());
@@ -637,22 +646,104 @@ public class MainFrame extends JFrame {
             showStatus("Select or create a workspace first.", true);
             return;
         }
-        String key = JOptionPane.showInputDialog(this, "Project Key (e.g. KAN):", "New Project", JOptionPane.PLAIN_MESSAGE);
-        if (key == null || key.isBlank()) {
+        List<ProjectDto> templates = new ArrayList<>();
+        for (int i = 0; i < projectListModel.size(); i++) {
+            ProjectDto candidate = projectListModel.get(i);
+            if (candidate.template() && !candidate.archived()) {
+                templates.add(candidate);
+            }
+        }
+
+        JTextField keyField = new JTextField(10);
+        JTextField nameField = new JTextField(20);
+        JCheckBox markTemplateCheck = new JCheckBox("Mark as project template");
+        JComboBox<String> templateCombo = new JComboBox<>();
+        templateCombo.addItem("(Blank Project)");
+        templates.forEach(t -> templateCombo.addItem("[" + t.projectKey() + "] " + t.name()));
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
+        form.add(new JLabel("Source Template:"));
+        form.add(templateCombo);
+        form.add(new JLabel("Project Key (e.g. KAN):"));
+        form.add(keyField);
+        form.add(new JLabel("Project Name:"));
+        form.add(nameField);
+        form.add(new JLabel(""));
+        form.add(markTemplateCheck);
+
+        if (JOptionPane.showConfirmDialog(this, form, "New Project",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
             return;
         }
-        String name = JOptionPane.showInputDialog(this, "Project Name:", "New Project", JOptionPane.PLAIN_MESSAGE);
-        if (name == null || name.isBlank()) {
+        String key = keyField.getText() == null ? "" : keyField.getText().trim().toUpperCase();
+        String name = nameField.getText() == null ? "" : nameField.getText().trim();
+        if (key.isEmpty() || name.isEmpty()) {
+            showStatus("Project key and name are required.", true);
             return;
         }
+        int selectedTemplateIdx = templateCombo.getSelectedIndex() - 1;
+        if (selectedTemplateIdx >= 0 && selectedTemplateIdx < templates.size()) {
+            ProjectDto source = templates.get(selectedTemplateIdx);
+            runAsync(
+                    "Creating project from template [" + source.projectKey() + "]...",
+                    () -> tenantApiClient.duplicateProject(
+                            session.accessToken(),
+                            source.id(),
+                            new DuplicateProjectRequest(key, name)
+                    ),
+                    created -> loadProjects(ws.id())
+            );
+            return;
+        }
+        boolean isTemplate = markTemplateCheck.isSelected();
         runAsync(
                 "Creating project...",
                 () -> tenantApiClient.createProject(
                         session.accessToken(),
                         ws.id(),
-                        new CreateProjectRequest(key.trim().toUpperCase(), name.trim(), null, null, null, null, null, false)
+                        new CreateProjectRequest(key, name, null, null, null, null, null, isTemplate)
                 ),
                 created -> loadProjects(ws.id())
+        );
+    }
+
+    private void promptImportProjectBackup() {
+        WorkspaceDto ws = (WorkspaceDto) workspaceCombo.getSelectedItem();
+        if (ws == null) {
+            showStatus("Select a workspace first.", true);
+            return;
+        }
+        JFileChooser chooser = new JFileChooser();
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        String overrideKey = JOptionPane.showInputDialog(this,
+                "Target Project Key (leave blank to reuse key from backup):", "Import Project JSON",
+                JOptionPane.PLAIN_MESSAGE);
+        if (overrideKey == null) {
+            return;
+        }
+        runAsync(
+                "Restoring project backup from " + file.getName() + "...",
+                () -> {
+                    try {
+                        return searchAndExportApiClient.importProjectJson(
+                                session.accessToken(),
+                                ws.id(),
+                                file.getName(),
+                                Files.readAllBytes(file.toPath()),
+                                overrideKey,
+                                null
+                        );
+                    } catch (java.io.IOException ex) {
+                        throw new IllegalStateException("Failed to read backup file: " + ex.getMessage(), ex);
+                    }
+                },
+                restored -> {
+                    loadProjects(ws.id());
+                    showStatus("Restored project [" + restored.projectKey() + "] from backup.", false);
+                }
         );
     }
 

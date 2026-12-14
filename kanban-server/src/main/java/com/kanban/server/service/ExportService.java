@@ -1,7 +1,12 @@
 package com.kanban.server.service;
 
 import com.kanban.common.dto.AnalyticsOverviewDto;
+import com.kanban.common.dto.BoardColumnDto;
+import com.kanban.common.dto.BoardDto;
+import com.kanban.common.dto.CreateBoardRequest;
+import com.kanban.common.dto.CreateProjectRequest;
 import com.kanban.common.dto.CreateTaskRequest;
+import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.Role;
 import com.kanban.common.enums.TaskPriority;
@@ -16,6 +21,7 @@ import com.kanban.server.repository.BoardRepository;
 import com.kanban.server.repository.ProjectRepository;
 import com.kanban.server.repository.TaskRepository;
 import com.kanban.server.security.KanbanPermissionEvaluator;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
@@ -39,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +62,8 @@ public class ExportService {
     private final BoardRepository boardRepository;
     private final BoardColumnRepository boardColumnRepository;
     private final TaskRepository taskRepository;
+    private final ProjectService projectService;
+    private final BoardService boardService;
     private final TaskService taskService;
     private final AnalyticsService analyticsService;
     private final KanbanPermissionEvaluator permissionEvaluator;
@@ -65,6 +74,8 @@ public class ExportService {
             BoardRepository boardRepository,
             BoardColumnRepository boardColumnRepository,
             TaskRepository taskRepository,
+            ProjectService projectService,
+            BoardService boardService,
             TaskService taskService,
             AnalyticsService analyticsService,
             KanbanPermissionEvaluator permissionEvaluator,
@@ -74,6 +85,8 @@ public class ExportService {
         this.boardRepository = boardRepository;
         this.boardColumnRepository = boardColumnRepository;
         this.taskRepository = taskRepository;
+        this.projectService = projectService;
+        this.boardService = boardService;
         this.taskService = taskService;
         this.analyticsService = analyticsService;
         this.permissionEvaluator = permissionEvaluator;
@@ -298,5 +311,142 @@ public class ExportService {
         snapshot.put("tasks", taskSnapshots);
 
         return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(snapshot);
+    }
+
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public ProjectDto importProjectBackupJson(
+            Long userId,
+            Long workspaceId,
+            MultipartFile file,
+            String overrideKey,
+            String overrideName
+    ) {
+        permissionEvaluator.requireWorkspaceRole(userId, workspaceId, Role.PROJECT_MANAGER);
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Backup JSON file must not be empty");
+        }
+
+        Map<String, Object> root;
+        try {
+            root = objectMapper.readValue(file.getBytes(), new TypeReference<>() {});
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Invalid backup JSON format: " + ex.getMessage());
+        }
+
+        Map<String, Object> projectMap = root.get("project") instanceof Map<?, ?> m
+                ? (Map<String, Object>) m : Map.of();
+        String key = (overrideKey != null && !overrideKey.isBlank())
+                ? overrideKey.trim() : stringVal(projectMap.get("projectKey"));
+        String name = (overrideName != null && !overrideName.isBlank())
+                ? overrideName.trim() : stringVal(projectMap.get("name"));
+        if (key == null || key.isBlank() || name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Backup snapshot requires projectKey and project name");
+        }
+
+        ProjectDto restoredProject = projectService.createProject(userId, workspaceId, new CreateProjectRequest(
+                key.toUpperCase(),
+                name,
+                stringVal(projectMap.get("description")),
+                stringVal(projectMap.get("goal")),
+                null,
+                null,
+                null,
+                boolVal(projectMap.get("template"))
+        ));
+
+        Map<Long, BoardDto> boardByOldId = new HashMap<>();
+        BoardDto fallbackBoard = null;
+        if (root.get("boards") instanceof List<?> boardsRaw) {
+            for (Object item : boardsRaw) {
+                if (!(item instanceof Map<?, ?> bm)) {
+                    continue;
+                }
+                String boardName = stringVal(bm.get("name"));
+                if (boardName == null || boardName.isBlank()) {
+                    boardName = "Restored Board";
+                }
+                BoardDto createdBoard = boardService.createBoard(userId, restoredProject.id(),
+                        new CreateBoardRequest(boardName, null, boolVal(bm.get("template"))));
+                if (fallbackBoard == null) {
+                    fallbackBoard = createdBoard;
+                }
+                Long oldId = longVal(bm.get("id"));
+                if (oldId != null) {
+                    boardByOldId.put(oldId, createdBoard);
+                }
+            }
+        }
+        if (fallbackBoard == null) {
+            fallbackBoard = boardService.createBoard(userId, restoredProject.id(),
+                    new CreateBoardRequest("Restored Board", null, false));
+        }
+
+        if (root.get("tasks") instanceof List<?> tasksRaw) {
+            if (tasksRaw.size() > MAX_IMPORT_ROWS) {
+                throw new IllegalArgumentException("Backup restore exceeds maximum of " + MAX_IMPORT_ROWS + " tasks");
+            }
+            for (Object item : tasksRaw) {
+                if (!(item instanceof Map<?, ?> tm)) {
+                    continue;
+                }
+                String title = stringVal(tm.get("title"));
+                if (title == null || title.isBlank()) {
+                    continue;
+                }
+                BoardDto targetBoard = boardByOldId.getOrDefault(longVal(tm.get("boardId")), fallbackBoard);
+                Long targetColumnId = resolveColumnId(targetBoard, stringVal(tm.get("statusCode")));
+                taskService.createTask(userId, targetBoard.id(), new CreateTaskRequest(
+                        targetColumnId,
+                        null,
+                        title,
+                        stringVal(tm.get("description")),
+                        parseTaskType(stringVal(tm.get("taskType"))),
+                        parsePriority(stringVal(tm.get("priority"))),
+                        parseDate(stringVal(tm.get("startDate"))),
+                        parseDate(stringVal(tm.get("dueDate"))),
+                        parseDecimal(stringVal(tm.get("estimatedHours"))),
+                        stringVal(tm.get("recurrenceCron")),
+                        stringVal(tm.get("customFieldsJson")),
+                        null,
+                        null,
+                        null
+                ));
+            }
+        }
+        return restoredProject;
+    }
+
+    private Long resolveColumnId(BoardDto board, String statusCode) {
+        if (board.columns() == null || board.columns().isEmpty()) {
+            return null;
+        }
+        if (statusCode != null) {
+            for (BoardColumnDto col : board.columns()) {
+                if (statusCode.equalsIgnoreCase(col.statusCode())) {
+                    return col.id();
+                }
+            }
+        }
+        return board.columns().get(0).id();
+    }
+
+    private TaskType parseTaskType(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return TaskType.STANDARD;
+        }
+        return TaskType.valueOf(raw.trim().toUpperCase());
+    }
+
+    private String stringVal(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    private boolean boolVal(Object value) {
+        return value instanceof Boolean b && b;
+    }
+
+    private Long longVal(Object value) {
+        return value instanceof Number n ? n.longValue() : null;
     }
 }

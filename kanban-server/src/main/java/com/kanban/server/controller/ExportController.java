@@ -1,10 +1,10 @@
 package com.kanban.server.controller;
 
+import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.server.security.KanbanUserPrincipal;
 import com.kanban.server.security.PrincipalUtil;
 import com.kanban.server.service.ExportService;
-import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -22,10 +22,10 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 /**
- * REST endpoints for exporting project tasks/KPI summaries as CSV/PDF and importing tasks via CSV.
+ * REST endpoints for exporting project reports/backups (CSV/PDF/JSON) and restoring CSV/JSON data.
  */
 @RestController
-@RequestMapping("/api/v1/projects/{projectId}")
+@RequestMapping("/api/v1")
 public class ExportController {
 
     private final ExportService exportService;
@@ -34,7 +34,7 @@ public class ExportController {
         this.exportService = exportService;
     }
 
-    @GetMapping("/export/csv")
+    @GetMapping("/projects/{projectId}/export/csv")
     public ResponseEntity<byte[]> exportCsv(
             @AuthenticationPrincipal KanbanUserPrincipal principal,
             @PathVariable Long projectId
@@ -47,7 +47,7 @@ public class ExportController {
                 .body(csv);
     }
 
-    @GetMapping("/export/pdf")
+    @GetMapping("/projects/{projectId}/export/pdf")
     public ResponseEntity<byte[]> exportPdf(
             @AuthenticationPrincipal KanbanUserPrincipal principal,
             @PathVariable Long projectId
@@ -60,7 +60,7 @@ public class ExportController {
                 .body(pdf);
     }
 
-    @GetMapping("/export/json")
+    @GetMapping("/projects/{projectId}/export/json")
     public ResponseEntity<byte[]> exportJsonBackup(
             @AuthenticationPrincipal KanbanUserPrincipal principal,
             @PathVariable Long projectId
@@ -73,7 +73,7 @@ public class ExportController {
                 .body(json);
     }
 
-    @PostMapping(value = "/boards/{boardId}/import/csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/projects/{projectId}/boards/{boardId}/import/csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<List<TaskDto>> importCsv(
             @AuthenticationPrincipal KanbanUserPrincipal principal,
             @PathVariable Long projectId,
@@ -82,5 +82,18 @@ public class ExportController {
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(exportService.importTasksCsv(PrincipalUtil.requireUserId(principal), projectId, boardId, file));
+    }
+
+    @PostMapping(value = "/workspaces/{workspaceId}/projects/import/json", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ProjectDto> importJsonBackup(
+            @AuthenticationPrincipal KanbanUserPrincipal principal,
+            @PathVariable Long workspaceId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) String projectKey,
+            @RequestParam(required = false) String projectName
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(exportService.importProjectBackupJson(
+                        PrincipalUtil.requireUserId(principal), workspaceId, file, projectKey, projectName));
     }
 }

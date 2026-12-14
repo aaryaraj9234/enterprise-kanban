@@ -2,6 +2,7 @@ package com.kanban.client.api;
 
 import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
+import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.SavedFilterDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.TaskPriority;
@@ -142,5 +143,32 @@ class SearchAndExportApiClientTest {
         assertTrue(searchUrl.contains("includeArchived=true"));
         assertTrue(captor.getAllValues().get(1).uri().toString().endsWith("/api/v1/projects/4/boards/2/import/csv"));
         assertTrue(captor.getAllValues().get(2).uri().toString().endsWith("/api/v1/projects/4/export/json"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void importsProjectJsonBackupWithOverrideKey() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> importResp = mock(HttpResponse.class);
+        ProjectDto restored = new ProjectDto(
+                9L, 3L, "RST", "Restored", null, null, 1L, "pm",
+                null, null, BigDecimal.ZERO, false, false, 0L, Instant.now(), Instant.now()
+        );
+
+        when(importResp.statusCode()).thenReturn(201);
+        when(importResp.body()).thenReturn(objectMapper.writeValueAsString(restored));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(importResp);
+
+        SearchAndExportApiClient client = new SearchAndExportApiClient(
+                "http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        ProjectDto actual = client.importProjectJson(
+                "jwt", 3L, "backup.json", "{}".getBytes(StandardCharsets.UTF_8), "rst", "Restored");
+
+        assertEquals("RST", actual.projectKey());
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        String uri = captor.getValue().uri().toString();
+        assertTrue(uri.contains("/api/v1/workspaces/3/projects/import/json"));
+        assertTrue(uri.contains("projectKey=RST"));
     }
 }

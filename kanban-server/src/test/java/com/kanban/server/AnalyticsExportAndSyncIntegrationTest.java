@@ -205,6 +205,27 @@ class AnalyticsExportAndSyncIntegrationTest {
         java.util.Map<?, ?> projectSnapshot = (java.util.Map<?, ?>) snapshot.get("project");
         assertEquals(project.projectKey(), projectSnapshot.get("projectKey"));
         assertTrue(jsonBody.contains("Imported Alpha"));
+
+        MockMultipartFile backupFile = new MockMultipartFile(
+                "file",
+                "rep-backup.json",
+                MediaType.APPLICATION_JSON_VALUE,
+                jsonRes.getResponse().getContentAsByteArray()
+        );
+        MvcResult restoreRes = mockMvc.perform(multipart("/api/v1/workspaces/" + project.workspaceId()
+                        + "/projects/import/json?projectKey=RST&projectName=Restored+Project")
+                        .file(backupFile)
+                        .header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isCreated())
+                .andReturn();
+        ProjectDto restored = objectMapper.readValue(restoreRes.getResponse().getContentAsString(), ProjectDto.class);
+        assertEquals("RST", restored.projectKey());
+
+        MvcResult restoredSearch = mockMvc.perform(get("/api/v1/projects/" + restored.id() + "/tasks/search?query=Imported")
+                        .header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(restoredSearch.getResponse().getContentAsString().contains("Imported Alpha"));
     }
 
     private TaskDto move(String bearer, Long taskId, Long targetColId) throws Exception {

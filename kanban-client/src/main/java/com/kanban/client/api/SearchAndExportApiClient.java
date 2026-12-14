@@ -3,6 +3,7 @@ package com.kanban.client.api;
 import com.kanban.client.config.ClientConfig;
 import com.kanban.common.dto.CreateSavedFilterRequest;
 import com.kanban.common.dto.PagedTaskResponse;
+import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.SavedFilterDto;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.enums.TaskPriority;
@@ -93,6 +94,38 @@ public class SearchAndExportApiClient {
 
     public byte[] exportJson(String accessToken, Long projectId) {
         return http.sendBytes("GET", "/api/v1/projects/" + projectId + "/export/json", accessToken);
+    }
+
+    public ProjectDto importProjectJson(
+            String accessToken,
+            Long workspaceId,
+            String filename,
+            byte[] jsonBytes,
+            String projectKey,
+            String projectName
+    ) {
+        StringBuilder path = new StringBuilder("/api/v1/workspaces/")
+                .append(workspaceId)
+                .append("/projects/import/json");
+        String sep = "?";
+        if (projectKey != null && !projectKey.isBlank()) {
+            path.append(sep).append("projectKey=")
+                    .append(URLEncoder.encode(projectKey.trim().toUpperCase(), StandardCharsets.UTF_8));
+            sep = "&";
+        }
+        if (projectName != null && !projectName.isBlank()) {
+            path.append(sep).append("projectName=")
+                    .append(URLEncoder.encode(projectName.trim(), StandardCharsets.UTF_8));
+        }
+        return http.sendMultipartFile(
+                path.toString(),
+                "file",
+                filename,
+                "application/json",
+                jsonBytes,
+                accessToken,
+                ProjectDto.class
+        );
     }
 
     public List<TaskDto> importCsv(
