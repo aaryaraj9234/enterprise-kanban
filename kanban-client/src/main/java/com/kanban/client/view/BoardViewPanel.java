@@ -17,6 +17,7 @@ import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.ReorderBoardColumnsRequest;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
+import com.kanban.common.dto.WorkflowDto;
 import com.kanban.common.enums.TaskPriority;
 import com.kanban.common.enums.TaskType;
 
@@ -26,6 +27,7 @@ import javax.swing.BoxLayout;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -73,6 +75,7 @@ public class BoardViewPanel extends JPanel {
     private final Consumer<String> errorUpdater;
 
     private final JComboBox<BoardDto> boardCombo = new JComboBox<>();
+    private final JCheckBox showArchivedBoardsCheck = new JCheckBox("Archived");
     private final JPanel columnsCanvas = new JPanel();
     private final JButton newBoardButton = new JButton("+ Board");
     private final JButton duplicateBoardButton = new JButton("Duplicate Board");
@@ -133,7 +136,8 @@ public class BoardViewPanel extends JPanel {
                     JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
                 if (value instanceof BoardDto b) {
-                    setText(b.name() + (b.archived() ? " [ARCHIVED]" : ""));
+                    String suffix = b.archived() ? " [ARCHIVED]" : (b.template() ? " [TEMPLATE]" : "");
+                    setText(b.name() + suffix);
                 }
                 return this;
             }
@@ -153,6 +157,7 @@ public class BoardViewPanel extends JPanel {
         left.add(new JLabel("Board:"));
         boardCombo.setPreferredSize(new Dimension(220, 28));
         left.add(boardCombo);
+        left.add(showArchivedBoardsCheck);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.add(newBoardButton);
@@ -171,6 +176,7 @@ public class BoardViewPanel extends JPanel {
             }
         });
         newBoardButton.addActionListener(e -> promptCreateBoard());
+        showArchivedBoardsCheck.addActionListener(e -> reload());
         duplicateBoardButton.addActionListener(e -> promptDuplicateBoard());
         archiveBoardButton.addActionListener(e -> toggleArchiveBoard());
     }
@@ -192,7 +198,8 @@ public class BoardViewPanel extends JPanel {
     private void loadBoards(Long projectId, Long preferredBoardId) {
         runAsync(
                 () -> {
-                    List<BoardDto> boards = boardApiClient.listBoards(accessToken, projectId, false);
+                    List<BoardDto> boards = boardApiClient.listBoards(
+                            accessToken, projectId, showArchivedBoardsCheck.isSelected());
                     if (cacheService != null) {
                         boards.forEach(cacheService::cacheBoard);
                     }
@@ -633,14 +640,77 @@ public class BoardViewPanel extends JPanel {
             errorUpdater.accept("Select a project first.");
             return;
         }
-        String name = JOptionPane.showInputDialog(this, "Board Name:", "New Board", JOptionPane.PLAIN_MESSAGE);
-        if (name == null || name.isBlank()) {
-            return;
+        Long projectId = currentProject.id();
+        List<BoardDto> templates = new ArrayList<>();
+        for (int i = 0; i < boardCombo.getItemCount(); i++) {
+            BoardDto b = boardCombo.getItemAt(i);
+            if (b != null && b.template() && !b.archived()) {
+                templates.add(b);
+            }
         }
         runAsync(
-                () -> boardApiClient.createBoard(accessToken, currentProject.id(),
-                        new CreateBoardRequest(name.trim(), null, false)),
-                created -> loadBoards(currentProject.id(), created.id())
+                () -> boardApiClient.listWorkflows(accessToken, projectId),
+                workflows -> showCreateBoardDialog(projectId, workflows, templates)
+        );
+    }
+
+    private void showCreateBoardDialog(Long projectId, List<WorkflowDto> workflows, List<BoardDto> templates) {
+        JComboBox<String> templateCombo = new JComboBox<>();
+        templateCombo.addItem("(New Board)");
+        templates.forEach(t -> templateCombo.addItem("[TEMPLATE] " + t.name()));
+
+        JComboBox<WorkflowDto> workflowCombo = new JComboBox<>(
+                workflows != null ? workflows.toArray(WorkflowDto[]::new) : new WorkflowDto[0]);
+        workflowCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof WorkflowDto wf) {
+                    setText(wf.name() + (wf.template() ? " (Template)" : ""));
+                }
+                return this;
+            }
+        });
+
+        JTextField nameField = new JTextField(20);
+        JCheckBox markTemplateCheck = new JCheckBox("Mark as board template");
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
+        form.add(new JLabel("Source Template:"));
+        form.add(templateCombo);
+        form.add(new JLabel("Workflow:"));
+        form.add(workflowCombo);
+        form.add(new JLabel("Board Name:"));
+        form.add(nameField);
+        form.add(new JLabel(""));
+        form.add(markTemplateCheck);
+
+        if (JOptionPane.showConfirmDialog(this, form, "New Board",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String name = nameField.getText() == null ? "" : nameField.getText().trim();
+        if (name.isEmpty()) {
+            errorUpdater.accept("Board name is required.");
+            return;
+        }
+        int selectedTemplateIdx = templateCombo.getSelectedIndex() - 1;
+        if (selectedTemplateIdx >= 0 && selectedTemplateIdx < templates.size()) {
+            BoardDto source = templates.get(selectedTemplateIdx);
+            runAsync(
+                    () -> boardApiClient.duplicateBoard(accessToken, source.id(), new DuplicateBoardRequest(name)),
+                    created -> loadBoards(projectId, created.id())
+            );
+            return;
+        }
+        WorkflowDto selectedWf = (WorkflowDto) workflowCombo.getSelectedItem();
+        Long workflowId = selectedWf != null ? selectedWf.id() : null;
+        boolean template = markTemplateCheck.isSelected();
+        runAsync(
+                () -> boardApiClient.createBoard(accessToken, projectId,
+                        new CreateBoardRequest(name, workflowId, template)),
+                created -> loadBoards(projectId, created.id())
         );
     }
 

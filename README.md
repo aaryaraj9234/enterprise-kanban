@@ -43,6 +43,7 @@ A desktop-first, client-server project management and collaboration platform bui
 | 25 | Notification Preferences UI, Task Recurrence/Custom Fields Editor & Shortcuts | Completed |
 | 26 | Recurring Task Scheduler, STOMP Project Presence & JSON Snapshot Backup | Completed |
 | 27 | Project JSON Backup Restore & Template Project Cloning UX | Completed |
+| 28 | Board Workflow/Template Creation Form & Archived Boards Toggle | Completed |
 
 ## Quick Build & Run
 ```powershell

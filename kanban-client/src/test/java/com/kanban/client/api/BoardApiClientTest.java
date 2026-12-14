@@ -5,6 +5,7 @@ import com.kanban.common.dto.BoardDto;
 import com.kanban.common.dto.CreateBoardRequest;
 import com.kanban.common.dto.CreateWorkflowStatusRequest;
 import com.kanban.common.dto.CreateWorkflowTransitionRequest;
+import com.kanban.common.dto.DuplicateBoardRequest;
 import com.kanban.common.dto.UpdateBoardColumnRequest;
 import com.kanban.common.dto.WorkflowStatusDto;
 import com.kanban.common.dto.WorkflowTransitionDto;
@@ -109,5 +110,39 @@ class BoardApiClientTest {
 
         assertEquals("QA", createdStatus.code());
         assertEquals(21L, createdTrans.id());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void duplicatesAndArchivesBoard() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> dupResp = mock(HttpResponse.class);
+        HttpResponse<String> archResp = mock(HttpResponse.class);
+
+        BoardDto duplicated = new BoardDto(
+                9L, 3L, 1L, "Default", "Cloned Board", false, false, 0L,
+                Instant.now(), Instant.now(), List.of());
+        BoardDto archived = new BoardDto(
+                9L, 3L, 1L, "Default", "Cloned Board", false, true, 1L,
+                Instant.now(), Instant.now(), List.of());
+
+        when(dupResp.statusCode()).thenReturn(201);
+        when(dupResp.body()).thenReturn(objectMapper.writeValueAsString(duplicated));
+        when(archResp.statusCode()).thenReturn(200);
+        when(archResp.body()).thenReturn(objectMapper.writeValueAsString(archived));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(dupResp, archResp);
+
+        BoardApiClient client = new BoardApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        BoardDto dupResult = client.duplicateBoard("jwt", 7L, new DuplicateBoardRequest("Cloned Board"));
+        BoardDto archResult = client.setArchived("jwt", 9L, true);
+
+        assertEquals("Cloned Board", dupResult.name());
+        assertEquals(true, archResult.archived());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, org.mockito.Mockito.times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals("http://localhost:8080/api/v1/boards/7/duplicate", captor.getAllValues().get(0).uri().toString());
+        assertEquals("http://localhost:8080/api/v1/boards/9/archive", captor.getAllValues().get(1).uri().toString());
     }
 }
