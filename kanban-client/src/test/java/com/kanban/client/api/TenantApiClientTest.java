@@ -9,6 +9,8 @@ import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.UpdateProjectRequest;
+import com.kanban.common.dto.UpdateWorkspaceRequest;
+import com.kanban.common.dto.WorkspaceDto;
 import com.kanban.common.enums.Role;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -142,5 +144,33 @@ class TenantApiClientTest {
 
         assertEquals("Kanban Core V2", actualProj.name());
         assertEquals("UP", actualHealth.status());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void updatesAndArchivesWorkspace() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        HttpResponse<String> updateResp = mock(HttpResponse.class);
+        HttpResponse<String> archiveResp = mock(HttpResponse.class);
+
+        WorkspaceDto updated = new WorkspaceDto(2L, 1L, "Engineering V2", "Core R&D", "{}", false, 1L,
+                Instant.now(), Instant.now());
+        WorkspaceDto archived = new WorkspaceDto(2L, 1L, "Engineering V2", "Core R&D", "{}", true, 2L,
+                Instant.now(), Instant.now());
+
+        when(updateResp.statusCode()).thenReturn(200);
+        when(updateResp.body()).thenReturn(objectMapper.writeValueAsString(updated));
+        when(archiveResp.statusCode()).thenReturn(200);
+        when(archiveResp.body()).thenReturn(objectMapper.writeValueAsString(archived));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(updateResp, archiveResp);
+
+        TenantApiClient client = new TenantApiClient("http://localhost:8080", Duration.ofSeconds(5), httpClient, objectMapper);
+        WorkspaceDto u = client.updateWorkspace("token-123", 2L,
+                new UpdateWorkspaceRequest("Engineering V2", "Core R&D", "{}", 0L));
+        WorkspaceDto a = client.setWorkspaceArchived("token-123", 2L, true);
+
+        assertEquals("Engineering V2", u.name());
+        assertEquals(true, a.archived());
     }
 }

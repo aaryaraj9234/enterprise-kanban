@@ -19,6 +19,7 @@ import com.kanban.common.dto.OrganizationDto;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.dto.TeamDto;
 import com.kanban.common.dto.UpdateProjectRequest;
+import com.kanban.common.dto.UpdateWorkspaceRequest;
 import com.kanban.common.dto.WorkspaceDto;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -182,5 +183,28 @@ public class TenantApiClient {
 
     public HealthStatusDto checkHealth() {
         return http.send("GET", "/api/v1/health", null, null, HealthStatusDto.class);
+    }
+
+    public WorkspaceDto updateWorkspace(String accessToken, Long workspaceId, UpdateWorkspaceRequest request) {
+        return http.send("PUT", "/api/v1/workspaces/" + workspaceId, request, accessToken, WorkspaceDto.class);
+    }
+
+    public WorkspaceDto setWorkspaceArchived(String accessToken, Long workspaceId, boolean archived) {
+        String action = archived ? "archive" : "restore";
+        return http.send("POST", "/api/v1/workspaces/" + workspaceId + "/" + action, null, accessToken,
+                WorkspaceDto.class);
+    }
+
+    public List<MemberDto> listWorkspaceMembers(String accessToken, Long workspaceId) {
+        return http.send("GET", "/api/v1/workspaces/" + workspaceId + "/members", null, accessToken,
+                new TypeReference<>() {});
+    }
+
+    public MemberDto assignWorkspaceMemberRole(String accessToken, Long workspaceId, AssignMemberRoleRequest request) {
+        return http.send("PUT", "/api/v1/workspaces/" + workspaceId + "/members", request, accessToken, MemberDto.class);
+    }
+
+    public void removeWorkspaceMember(String accessToken, Long workspaceId, Long userId) {
+        http.send("DELETE", "/api/v1/workspaces/" + workspaceId + "/members/" + userId, null, accessToken, Void.class);
     }
 }

@@ -17,6 +17,7 @@ import com.kanban.common.dto.CreateSubtaskRequest;
 import com.kanban.common.dto.DependencyOverrideRequest;
 import com.kanban.common.dto.LabelDto;
 import com.kanban.common.dto.ManualTimeEntryRequest;
+import com.kanban.common.dto.MemberDto;
 import com.kanban.common.dto.SubtaskDto;
 import com.kanban.common.dto.TaskDependencyDto;
 import com.kanban.common.dto.TaskDto;
@@ -87,6 +88,9 @@ public class TaskDetailDialog extends JDialog {
     private final JTextField estHoursField = new JTextField(8);
     private final DefaultListModel<LabelDto> projectLabelsModel = new DefaultListModel<>();
     private final JList<LabelDto> projectLabelsList = new JList<>(projectLabelsModel);
+    private final DefaultListModel<MemberDto> projectMembersModel = new DefaultListModel<>();
+    private final JList<MemberDto> assigneesList = new JList<>(projectMembersModel);
+    private final JList<MemberDto> watchersList = new JList<>(projectMembersModel);
     private final JButton saveDetailsButton = new JButton("Save Changes");
 
     private final DefaultListModel<CommentDto> commentListModel = new DefaultListModel<>();
@@ -206,6 +210,7 @@ public class TaskDetailDialog extends JDialog {
 
         populateDetailFields();
         loadProjectLabels();
+        loadProjectMembers();
         loadSubtasks();
         loadChecklists();
         loadComments();
@@ -261,6 +266,27 @@ public class TaskDetailDialog extends JDialog {
             }
         });
         addField(panel, gbc, row++, "Labels (Ctrl+Click):", new JScrollPane(projectLabelsList));
+
+        DefaultListCellRenderer memberRenderer = new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof MemberDto m) {
+                    setText(m.fullName() + " (@" + m.username() + ")");
+                }
+                return this;
+            }
+        };
+        assigneesList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        assigneesList.setVisibleRowCount(3);
+        assigneesList.setCellRenderer(memberRenderer);
+        watchersList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        watchersList.setVisibleRowCount(3);
+        watchersList.setCellRenderer(memberRenderer);
+
+        addField(panel, gbc, row++, "Assignees (Ctrl+Click):", new JScrollPane(assigneesList));
+        addField(panel, gbc, row++, "Watchers (Ctrl+Click):", new JScrollPane(watchersList));
 
         gbc.gridx = 0;
         gbc.gridy = row;
@@ -427,6 +453,12 @@ public class TaskDetailDialog extends JDialog {
         if (projectLabelsModel.isEmpty() && task.labels() != null) {
             selectedLabelIds = task.labels().stream().map(LabelDto::id).toList();
         }
+        List<Long> selectedAssigneeIds = projectMembersModel.isEmpty()
+                ? task.assigneeIds()
+                : assigneesList.getSelectedValuesList().stream().map(MemberDto::userId).toList();
+        List<Long> selectedWatcherIds = projectMembersModel.isEmpty()
+                ? task.watcherIds()
+                : watchersList.getSelectedValuesList().stream().map(MemberDto::userId).toList();
 
         UpdateTaskRequest req = new UpdateTaskRequest(
                 title,
@@ -438,8 +470,8 @@ public class TaskDetailDialog extends JDialog {
                 estHours,
                 task.recurrenceCron(),
                 task.customFieldsJson(),
-                task.assigneeIds(),
-                task.watcherIds(),
+                selectedAssigneeIds,
+                selectedWatcherIds,
                 selectedLabelIds,
                 task.version()
         );
@@ -525,6 +557,49 @@ public class TaskDetailDialog extends JDialog {
                 }
             }
         }.execute();
+    }
+
+    private void loadProjectMembers() {
+        if (tenantApiClient == null) {
+            return;
+        }
+        new SwingWorker<List<MemberDto>, Void>() {
+            @Override
+            protected List<MemberDto> doInBackground() {
+                return tenantApiClient.listProjectMembers(accessToken, task.projectId());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    List<MemberDto> members = get();
+                    projectMembersModel.clear();
+                    for (MemberDto m : members) {
+                        projectMembersModel.addElement(m);
+                    }
+                    selectMemberIndices(assigneesList, members, task.assigneeIds());
+                    selectMemberIndices(watchersList, members, task.watcherIds());
+                } catch (Exception ignored) {
+                    // Keep existing assignee/watcher IDs if member list cannot be loaded
+                }
+            }
+        }.execute();
+    }
+
+    private void selectMemberIndices(JList<MemberDto> targetList, List<MemberDto> all, List<Long> selectedIds) {
+        if (selectedIds == null || selectedIds.isEmpty()) {
+            return;
+        }
+        java.util.Set<Long> set = new java.util.HashSet<>(selectedIds);
+        java.util.List<Integer> indices = new java.util.ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            if (set.contains(all.get(i).userId())) {
+                indices.add(i);
+            }
+        }
+        if (!indices.isEmpty()) {
+            targetList.setSelectedIndices(indices.stream().mapToInt(Integer::intValue).toArray());
+        }
     }
 
     private void loadComments() {

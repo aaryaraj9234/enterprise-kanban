@@ -116,6 +116,7 @@ public class MainFrame extends JFrame {
     private final JButton newOrgButton = new JButton("+ Org");
     private final JButton orgAdminButton = new JButton("Org Admin");
     private final JButton newWorkspaceButton = new JButton("+ Workspace");
+    private final JButton wsSettingsButton = new JButton("WS Settings");
     private final JButton newProjectButton = new JButton("+ New Project");
     private final JButton duplicateProjectButton = new JButton("Duplicate");
     private final JButton toggleArchiveButton = new JButton("Archive / Restore");
@@ -345,9 +346,10 @@ public class MainFrame extends JFrame {
         workspaceCombo.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
         workspaceCombo.setAlignmentX(LEFT_ALIGNMENT);
 
-        JPanel wsActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+        JPanel wsActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
         wsActions.setAlignmentX(LEFT_ALIGNMENT);
         wsActions.add(newWorkspaceButton);
+        wsActions.add(wsSettingsButton);
 
         sidebar.add(orgHeader);
         sidebar.add(Box.createVerticalStrut(4));
@@ -475,6 +477,7 @@ public class MainFrame extends JFrame {
         });
         newOrgButton.addActionListener(e -> promptCreateOrganization());
         newWorkspaceButton.addActionListener(e -> promptCreateWorkspace());
+        wsSettingsButton.addActionListener(e -> openWorkspaceSettingsDialog());
         newProjectButton.addActionListener(e -> promptCreateProject());
         duplicateProjectButton.addActionListener(e -> promptDuplicateProject());
         toggleArchiveButton.addActionListener(e -> toggleArchiveSelectedProject());
@@ -797,6 +800,25 @@ public class MainFrame extends JFrame {
                 tenantApiClient,
                 session.accessToken(),
                 selected,
+                msg -> showStatus(msg, false),
+                err -> showStatus(err, true)
+        );
+        dialog.setVisible(true);
+    }
+
+    private void openWorkspaceSettingsDialog() {
+        OrganizationDto org = (OrganizationDto) orgCombo.getSelectedItem();
+        WorkspaceDto selected = (WorkspaceDto) workspaceCombo.getSelectedItem();
+        if (org == null || selected == null) {
+            showStatus("Select a workspace first.", true);
+            return;
+        }
+        WorkspaceSettingsDialog dialog = new WorkspaceSettingsDialog(
+                this,
+                tenantApiClient,
+                session.accessToken(),
+                selected,
+                () -> loadWorkspaces(org.id(), selected.id()),
                 msg -> showStatus(msg, false),
                 err -> showStatus(err, true)
         );

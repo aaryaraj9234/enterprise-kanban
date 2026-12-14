@@ -25,7 +25,7 @@ import java.util.function.Consumer;
 public class AnalyticsPanel extends JPanel {
 
     private final JLabel kpiLabel = new JLabel("Select a project to view analytics.");
-    private final JPanel chartsContainer = new JPanel(new GridLayout(1, 2, 12, 12));
+    private final JPanel chartsContainer = new JPanel(new GridLayout(2, 2, 12, 12));
     private final JTextField fromField = new JTextField(10);
     private final JTextField toField = new JTextField(10);
     private final JButton applyRangeButton = new JButton("Apply Range");
@@ -117,8 +117,21 @@ public class AnalyticsPanel extends JPanel {
         overview.tasksByPriority().forEach((prio, count) -> prioDs.addValue(count, "Tasks", prio));
         JFreeChart prioChart = ChartFactory.createBarChart("Tasks by Priority", "Priority", "Count", prioDs);
 
+        DefaultCategoryDataset workloadDs = new DefaultCategoryDataset();
+        if (overview.workloadByMember() != null) {
+            overview.workloadByMember().forEach((member, count) -> workloadDs.addValue(count, "Tasks", member));
+        }
+        JFreeChart workloadChart = ChartFactory.createBarChart("Workload by Member", "Member", "Tasks", workloadDs);
+
+        DefaultCategoryDataset hoursDs = new DefaultCategoryDataset();
+        hoursDs.addValue(overview.totalEstimatedHours() != null ? overview.totalEstimatedHours() : 0, "Hours", "Estimated");
+        hoursDs.addValue(overview.totalActualHours() != null ? overview.totalActualHours() : 0, "Hours", "Actual");
+        JFreeChart hoursChart = ChartFactory.createBarChart("Estimated vs Actual Hours", "Category", "Hours", hoursDs);
+
         chartsContainer.add(new ChartPanel(statusChart));
         chartsContainer.add(new ChartPanel(prioChart));
+        chartsContainer.add(new ChartPanel(workloadChart));
+        chartsContainer.add(new ChartPanel(hoursChart));
         chartsContainer.revalidate();
         chartsContainer.repaint();
     }
