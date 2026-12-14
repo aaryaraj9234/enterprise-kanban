@@ -2,6 +2,8 @@ package com.kanban.client.api;
 
 import com.kanban.client.config.ClientConfig;
 import com.kanban.common.dto.NotificationDto;
+import com.kanban.common.dto.NotificationPreferenceDto;
+import com.kanban.common.dto.UpdateNotificationPreferenceRequest;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,5 +58,18 @@ public class NotificationApiClient {
 
     public void markAllRead(String accessToken) {
         http.send("POST", "/api/v1/notifications/read-all", null, accessToken, Void.class);
+    }
+
+    public NotificationPreferenceDto getPreferences(String accessToken) {
+        return http.send("GET", "/api/v1/notifications/preferences", null, accessToken,
+                NotificationPreferenceDto.class);
+    }
+
+    public NotificationPreferenceDto updatePreferences(
+            String accessToken,
+            UpdateNotificationPreferenceRequest request
+    ) {
+        return http.send("PUT", "/api/v1/notifications/preferences", request, accessToken,
+                NotificationPreferenceDto.class);
     }
 }

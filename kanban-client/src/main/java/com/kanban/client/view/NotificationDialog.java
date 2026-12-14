@@ -2,8 +2,11 @@ package com.kanban.client.view;
 
 import com.kanban.client.api.NotificationApiClient;
 import com.kanban.common.dto.NotificationDto;
+import com.kanban.common.dto.NotificationPreferenceDto;
+import com.kanban.common.dto.UpdateNotificationPreferenceRequest;
 
 import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -12,6 +15,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
 import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
@@ -40,6 +44,14 @@ public class NotificationDialog extends JDialog {
     private final JButton markReadButton = new JButton("Mark Selected Read");
     private final JButton markAllReadButton = new JButton("Mark All Read");
     private final JButton closeButton = new JButton("Close");
+
+    private final JCheckBox onAssignCheck = new JCheckBox("Task assignments", true);
+    private final JCheckBox onCommentCheck = new JCheckBox("New comments & replies", true);
+    private final JCheckBox onMentionCheck = new JCheckBox("@Mentions", true);
+    private final JCheckBox onDeadlineCheck = new JCheckBox("Approaching deadlines", true);
+    private final JCheckBox onOverdueCheck = new JCheckBox("Overdue tasks", true);
+    private final JButton savePrefsButton = new JButton("Save Preferences");
+    private final JLabel prefsStatusLabel = new JLabel(" ");
 
     public NotificationDialog(
             Frame owner,
@@ -70,15 +82,52 @@ public class NotificationDialog extends JDialog {
         JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         bottom.add(markReadButton);
         bottom.add(markAllReadButton);
-        bottom.add(closeButton);
 
-        root.add(top, BorderLayout.NORTH);
-        root.add(new JScrollPane(notificationList), BorderLayout.CENTER);
-        root.add(bottom, BorderLayout.SOUTH);
+        JPanel inboxPanel = new JPanel(new BorderLayout(8, 8));
+        inboxPanel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        inboxPanel.add(top, BorderLayout.NORTH);
+        inboxPanel.add(new JScrollPane(notificationList), BorderLayout.CENTER);
+        inboxPanel.add(bottom, BorderLayout.SOUTH);
+
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Inbox", inboxPanel);
+        tabs.addTab("Preferences", buildPreferencesTab());
+
+        JPanel dialogFooter = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        dialogFooter.add(closeButton);
+
+        root.add(tabs, BorderLayout.CENTER);
+        root.add(dialogFooter, BorderLayout.SOUTH);
         setContentPane(root);
 
         wireActions();
         loadNotifications();
+        loadPreferences();
+    }
+
+    private JPanel buildPreferencesTab() {
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+
+        JPanel checks = new JPanel();
+        checks.setLayout(new BoxLayout(checks, BoxLayout.Y_AXIS));
+        checks.add(new JLabel("Choose which events trigger in-app notifications:"));
+        checks.add(javax.swing.Box.createVerticalStrut(10));
+        checks.add(onAssignCheck);
+        checks.add(onCommentCheck);
+        checks.add(onMentionCheck);
+        checks.add(onDeadlineCheck);
+        checks.add(onOverdueCheck);
+
+        JPanel footer = new JPanel(new BorderLayout(8, 0));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttons.add(savePrefsButton);
+        footer.add(prefsStatusLabel, BorderLayout.WEST);
+        footer.add(buttons, BorderLayout.EAST);
+
+        panel.add(checks, BorderLayout.NORTH);
+        panel.add(footer, BorderLayout.SOUTH);
+        return panel;
     }
 
     private void wireActions() {
@@ -86,6 +135,7 @@ public class NotificationDialog extends JDialog {
         refreshButton.addActionListener(e -> loadNotifications());
         markReadButton.addActionListener(e -> markSelectedRead());
         markAllReadButton.addActionListener(e -> markAllRead());
+        savePrefsButton.addActionListener(e -> savePreferences());
         closeButton.addActionListener(e -> dispose());
     }
 
@@ -166,6 +216,65 @@ public class NotificationDialog extends JDialog {
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                     onError.accept("Failed to mark all notifications read: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void loadPreferences() {
+        savePrefsButton.setEnabled(false);
+        new SwingWorker<NotificationPreferenceDto, Void>() {
+            @Override
+            protected NotificationPreferenceDto doInBackground() {
+                return notificationApiClient.getPreferences(accessToken);
+            }
+
+            @Override
+            protected void done() {
+                savePrefsButton.setEnabled(true);
+                try {
+                    NotificationPreferenceDto prefs = get();
+                    if (prefs != null) {
+                        onAssignCheck.setSelected(prefs.onAssign());
+                        onCommentCheck.setSelected(prefs.onComment());
+                        onMentionCheck.setSelected(prefs.onMention());
+                        onDeadlineCheck.setSelected(prefs.onDeadline());
+                        onOverdueCheck.setSelected(prefs.onOverdue());
+                    }
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    prefsStatusLabel.setText("Could not load preferences: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void savePreferences() {
+        UpdateNotificationPreferenceRequest request = new UpdateNotificationPreferenceRequest(
+                onAssignCheck.isSelected(),
+                onCommentCheck.isSelected(),
+                onMentionCheck.isSelected(),
+                onDeadlineCheck.isSelected(),
+                onOverdueCheck.isSelected()
+        );
+        savePrefsButton.setEnabled(false);
+        prefsStatusLabel.setText("Saving...");
+        new SwingWorker<NotificationPreferenceDto, Void>() {
+            @Override
+            protected NotificationPreferenceDto doInBackground() {
+                return notificationApiClient.updatePreferences(accessToken, request);
+            }
+
+            @Override
+            protected void done() {
+                savePrefsButton.setEnabled(true);
+                try {
+                    NotificationPreferenceDto updated = get();
+                    prefsStatusLabel.setText(updated != null ? "Preferences saved." : "Saved.");
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    prefsStatusLabel.setText(" ");
+                    onError.accept("Failed to update notification preferences: " + cause.getMessage());
                 }
             }
         }.execute();

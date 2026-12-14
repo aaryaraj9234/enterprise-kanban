@@ -29,6 +29,9 @@ import com.kanban.common.enums.DependencyType;
 import com.kanban.common.enums.TaskPriority;
 import com.kanban.common.enums.TaskType;
 
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
@@ -86,6 +89,9 @@ public class TaskDetailDialog extends JDialog {
     private final JTextField startDateField = new JTextField(12);
     private final JTextField dueDateField = new JTextField(12);
     private final JTextField estHoursField = new JTextField(8);
+    private final JTextField recurrenceCronField = new JTextField(16);
+    private final JTextArea customFieldsArea = new JTextArea(3, 28);
+    private final ObjectMapper jsonMapper = JsonMapper.builder().build();
     private final DefaultListModel<LabelDto> projectLabelsModel = new DefaultListModel<>();
     private final JList<LabelDto> projectLabelsList = new JList<>(projectLabelsModel);
     private final DefaultListModel<MemberDto> projectMembersModel = new DefaultListModel<>();
@@ -184,7 +190,7 @@ public class TaskDetailDialog extends JDialog {
         refreshHeader();
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("Details", buildDetailsTab());
+        tabs.addTab("Details", new JScrollPane(buildDetailsTab()));
         tabs.addTab("Subtasks", buildSubtasksTab());
         tabs.addTab("Checklists", buildChecklistsTab());
         tabs.addTab("Comments", buildCommentsTab());
@@ -234,6 +240,8 @@ public class TaskDetailDialog extends JDialog {
         startDateField.setText(task.startDate() != null ? task.startDate().toString() : "");
         dueDateField.setText(task.dueDate() != null ? task.dueDate().toString() : "");
         estHoursField.setText(task.estimatedHours() != null ? task.estimatedHours().toPlainString() : "");
+        recurrenceCronField.setText(task.recurrenceCron() != null ? task.recurrenceCron() : "");
+        customFieldsArea.setText(task.customFieldsJson() != null ? task.customFieldsJson() : "");
     }
 
     private JPanel buildDetailsTab() {
@@ -251,6 +259,12 @@ public class TaskDetailDialog extends JDialog {
         addField(panel, gbc, row++, "Start Date (YYYY-MM-DD):", startDateField);
         addField(panel, gbc, row++, "Due Date (YYYY-MM-DD):", dueDateField);
         addField(panel, gbc, row++, "Estimated Hours:", estHoursField);
+        recurrenceCronField.setToolTipText("Optional Spring cron expression, e.g. 0 0 9 * * MON");
+        addField(panel, gbc, row++, "Recurrence Cron:", recurrenceCronField);
+        customFieldsArea.setLineWrap(true);
+        customFieldsArea.setWrapStyleWord(true);
+        customFieldsArea.setToolTipText("Optional JSON object, e.g. {\"sprint\":\"S12\"}");
+        addField(panel, gbc, row++, "Custom Fields (JSON):", new JScrollPane(customFieldsArea));
 
         projectLabelsList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         projectLabelsList.setVisibleRowCount(3);
@@ -460,6 +474,19 @@ public class TaskDetailDialog extends JDialog {
                 ? task.watcherIds()
                 : watchersList.getSelectedValuesList().stream().map(MemberDto::userId).toList();
 
+        String recurrenceCron = recurrenceCronField.getText() == null || recurrenceCronField.getText().isBlank()
+                ? null : recurrenceCronField.getText().trim();
+        String customFieldsJson = customFieldsArea.getText() == null || customFieldsArea.getText().isBlank()
+                ? null : customFieldsArea.getText().trim();
+        if (customFieldsJson != null) {
+            try {
+                jsonMapper.readTree(customFieldsJson);
+            } catch (Exception ex) {
+                onError.accept("Custom Fields must be valid JSON: " + ex.getMessage());
+                return;
+            }
+        }
+
         UpdateTaskRequest req = new UpdateTaskRequest(
                 title,
                 descriptionArea.getText(),
@@ -468,8 +495,8 @@ public class TaskDetailDialog extends JDialog {
                 start,
                 due,
                 estHours,
-                task.recurrenceCron(),
-                task.customFieldsJson(),
+                recurrenceCron,
+                customFieldsJson,
                 selectedAssigneeIds,
                 selectedWatcherIds,
                 selectedLabelIds,

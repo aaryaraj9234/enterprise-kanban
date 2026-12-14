@@ -30,6 +30,7 @@ import com.kanban.common.dto.RefreshTokenRequest;
 import com.kanban.common.dto.TaskDto;
 import com.kanban.common.dto.WorkspaceDto;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -39,6 +40,7 @@ import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -46,6 +48,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -56,6 +59,9 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.time.LocalDate;
@@ -244,6 +250,7 @@ public class MainFrame extends JFrame {
         add(buildStatusBar(), BorderLayout.SOUTH);
 
         wireActions();
+        registerKeyboardShortcuts();
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -471,11 +478,7 @@ public class MainFrame extends JFrame {
         undoButton.addActionListener(e -> executeUndo());
         redoButton.addActionListener(e -> executeRedo());
         syncButton.addActionListener(e -> openSyncConflictsDialog());
-        refreshButton.addActionListener(e -> {
-            OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
-            loadOrganizations(selected != null ? selected.id() : null);
-            refreshHealthStatus();
-        });
+        refreshButton.addActionListener(e -> refreshWorkspaceTree());
         newOrgButton.addActionListener(e -> promptCreateOrganization());
         newWorkspaceButton.addActionListener(e -> promptCreateWorkspace());
         wsSettingsButton.addActionListener(e -> openWorkspaceSettingsDialog());
@@ -484,6 +487,49 @@ public class MainFrame extends JFrame {
         toggleArchiveButton.addActionListener(e -> toggleArchiveSelectedProject());
         acceptInviteButton.addActionListener(e -> promptAcceptInvitation());
         signOutButton.addActionListener(e -> performLogout());
+    }
+
+    private void refreshWorkspaceTree() {
+        OrganizationDto selected = (OrganizationDto) orgCombo.getSelectedItem();
+        loadOrganizations(selected != null ? selected.id() : null);
+        refreshHealthStatus();
+    }
+
+    private void registerKeyboardShortcuts() {
+        undoButton.setToolTipText("Undo last command (Ctrl+Z)");
+        redoButton.setToolTipText("Redo last undone command (Ctrl+Y / Ctrl+Shift+Z)");
+        refreshButton.setToolTipText("Refresh organizations and active views (F5 / Ctrl+R)");
+
+        var rootPane = getRootPane();
+        var inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        var actionMap = rootPane.getActionMap();
+
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK), "kanban-undo");
+        actionMap.put("kanban-undo", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                executeUndo();
+            }
+        });
+
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_Y, InputEvent.CTRL_DOWN_MASK), "kanban-redo");
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK),
+                "kanban-redo");
+        actionMap.put("kanban-redo", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                executeRedo();
+            }
+        });
+
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "kanban-refresh");
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK), "kanban-refresh");
+        actionMap.put("kanban-refresh", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                refreshWorkspaceTree();
+            }
+        });
     }
 
     private void loadOrganizations(Long preferredOrgId) {
