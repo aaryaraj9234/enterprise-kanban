@@ -7,6 +7,9 @@ import com.kanban.common.dto.CreateAutomationRuleRequest;
 import com.kanban.common.dto.ProjectDto;
 import com.kanban.common.enums.AutomationTriggerType;
 
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
@@ -45,7 +48,15 @@ public class AutomationDialog extends JDialog {
     private final DefaultListModel<AutomationRuleDto> ruleModel = new DefaultListModel<>();
     private final JList<AutomationRuleDto> ruleList = new JList<>(ruleModel);
     private final DefaultListModel<String> execModel = new DefaultListModel<>();
+    private final JLabel ruleDetailLabel = new JLabel("Select a rule to inspect conditions & actions.");
 
+    private final JComboBox<String> presetCombo = new JComboBox<>(new String[]{
+            "(Custom JSON)",
+            "Critical Bug -> Notify Assignees",
+            "Moved to DONE -> Notify Assignees",
+            "Code Review -> Escalate to HIGH Priority",
+            "Priority CRITICAL -> Notify Team"
+    });
     private final JTextField nameField = new JTextField(18);
     private final JComboBox<AutomationTriggerType> triggerCombo = new JComboBox<>(AutomationTriggerType.values());
     private final JTextField conditionsField = new JTextField("{\"priority\":\"CRITICAL\"}", 18);
@@ -53,6 +64,7 @@ public class AutomationDialog extends JDialog {
     private final JCheckBox enabledCheck = new JCheckBox("Enabled", true);
     private final JButton createRuleButton = new JButton("Create Rule");
     private final JButton toggleRuleButton = new JButton("Enable / Disable");
+    private final ObjectMapper jsonMapper = JsonMapper.builder().build();
 
     public AutomationDialog(
             Frame owner,
@@ -95,9 +107,13 @@ public class AutomationDialog extends JDialog {
         rulesPanel.add(ruleBtns, BorderLayout.SOUTH);
 
         JPanel execPanel = new JPanel(new BorderLayout(4, 4));
+        JPanel execHeader = new JPanel(new BorderLayout(2, 2));
         JLabel execLabel = new JLabel("Execution History (Selected Rule)");
         execLabel.setFont(execLabel.getFont().deriveFont(Font.BOLD));
-        execPanel.add(execLabel, BorderLayout.NORTH);
+        ruleDetailLabel.setFont(ruleDetailLabel.getFont().deriveFont(11f));
+        execHeader.add(execLabel, BorderLayout.NORTH);
+        execHeader.add(ruleDetailLabel, BorderLayout.SOUTH);
+        execPanel.add(execHeader, BorderLayout.NORTH);
         execPanel.add(new JScrollPane(new JList<>(execModel)), BorderLayout.CENTER);
 
         JSplitPane centerSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, rulesPanel, execPanel);
@@ -125,6 +141,12 @@ public class AutomationDialog extends JDialog {
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
         gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0;
+        form.add(new JLabel("Preset:"), gbc);
+        gbc.gridx = 1; gbc.gridwidth = 3; gbc.weightx = 1;
+        form.add(presetCombo, gbc);
+        gbc.gridwidth = 1;
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0;
         form.add(new JLabel("Name:"), gbc);
         gbc.gridx = 1; gbc.weightx = 1;
         form.add(nameField, gbc);
@@ -134,37 +156,74 @@ public class AutomationDialog extends JDialog {
         gbc.gridx = 3; gbc.weightx = 1;
         form.add(triggerCombo, gbc);
 
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0;
+        gbc.gridx = 0; gbc.gridy = 2; gbc.weightx = 0;
         form.add(new JLabel("Conditions JSON:"), gbc);
         gbc.gridx = 1; gbc.weightx = 1;
+        conditionsField.setToolTipText("Keys: statusCode, priority, taskType");
         form.add(conditionsField, gbc);
 
         gbc.gridx = 2; gbc.weightx = 0;
         form.add(new JLabel("Actions JSON:"), gbc);
         gbc.gridx = 3; gbc.weightx = 1;
+        actionsField.setToolTipText("Keys: setPriority, addLabelId, assignUserId, notifyMessage");
         form.add(actionsField, gbc);
 
         JPanel submitRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         submitRow.add(enabledCheck);
         submitRow.add(createRuleButton);
-        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 4;
+        gbc.gridx = 0; gbc.gridy = 3; gbc.gridwidth = 4;
         form.add(submitRow, gbc);
         return form;
     }
 
     private void wireActions() {
+        presetCombo.addActionListener(e -> applyPreset());
         createRuleButton.addActionListener(e -> createRule());
         toggleRuleButton.addActionListener(e -> toggleSelectedRule());
         ruleList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 AutomationRuleDto selected = ruleList.getSelectedValue();
                 if (selected != null) {
+                    ruleDetailLabel.setText("IF " + selected.conditionsJson() + " THEN " + selected.actionsJson());
                     loadExecutions(selected.id());
                 } else {
+                    ruleDetailLabel.setText("Select a rule to inspect conditions & actions.");
                     execModel.clear();
                 }
             }
         });
+    }
+
+    private void applyPreset() {
+        switch (presetCombo.getSelectedIndex()) {
+            case 1 -> {
+                nameField.setText("Notify on Critical Bug");
+                triggerCombo.setSelectedItem(AutomationTriggerType.TASK_CREATED);
+                conditionsField.setText("{\"priority\":\"CRITICAL\",\"taskType\":\"BUG\"}");
+                actionsField.setText("{\"notifyMessage\":\"Critical bug triage required\"}");
+            }
+            case 2 -> {
+                nameField.setText("Notify on Completion");
+                triggerCombo.setSelectedItem(AutomationTriggerType.TASK_MOVED);
+                conditionsField.setText("{\"statusCode\":\"DONE\"}");
+                actionsField.setText("{\"notifyMessage\":\"Task moved to DONE\"}");
+            }
+            case 3 -> {
+                nameField.setText("Escalate Code Review Priority");
+                triggerCombo.setSelectedItem(AutomationTriggerType.TASK_MOVED);
+                conditionsField.setText("{\"statusCode\":\"CODE_REVIEW\"}");
+                actionsField.setText("{\"setPriority\":\"HIGH\"}");
+            }
+            case 4 -> {
+                nameField.setText("Alert on CRITICAL Escalation");
+                triggerCombo.setSelectedItem(AutomationTriggerType.PRIORITY_CHANGED);
+                conditionsField.setText("{\"priority\":\"CRITICAL\"}");
+                actionsField.setText("{\"notifyMessage\":\"Priority escalated to CRITICAL\"}");
+            }
+            default -> {
+                // Keep manual inputs
+            }
+        }
     }
 
     private void loadRules() {
@@ -216,12 +275,21 @@ public class AutomationDialog extends JDialog {
             onError.accept("Rule name must be at least 2 characters.");
             return;
         }
+        String conditions = conditionsField.getText() == null ? "" : conditionsField.getText().trim();
+        String actions = actionsField.getText() == null ? "" : actionsField.getText().trim();
+        try {
+            jsonMapper.readTree(conditions);
+            jsonMapper.readTree(actions);
+        } catch (Exception ex) {
+            onError.accept("Conditions and Actions must be valid JSON: " + ex.getMessage());
+            return;
+        }
         CreateAutomationRuleRequest req = new CreateAutomationRuleRequest(
                 name,
                 (AutomationTriggerType) triggerCombo.getSelectedItem(),
                 "{}",
-                conditionsField.getText().trim(),
-                actionsField.getText().trim(),
+                conditions,
+                actions,
                 enabledCheck.isSelected()
         );
         createRuleButton.setEnabled(false);
